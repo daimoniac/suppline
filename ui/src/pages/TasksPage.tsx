@@ -630,7 +630,11 @@ function expiryKey(entry: VEXExpiryTaskEntry) {
   return `${entry.repository}\n${entry.cve_id}`;
 }
 
-/** The edit-modal row for extending one repository's hand-written statement. */
+/**
+ * The edit-modal row for extending one repository's statement. Extending a
+ * vex-auto statement saves a hand-written one that overrides it, so the modal
+ * opens with the automated detail kept out of the person's text.
+ */
 function expiryRow(entry: VEXExpiryTaskEntry): StatementRow {
   return {
     key: expiryKey(entry),
@@ -642,7 +646,7 @@ function expiryRow(entry: VEXExpiryTaskEntry): StatementRow {
     expiresAt: entry.expires_at,
     triagedAt: entry.last_run?.CreatedAt || 0,
     affectedImages: entry.affected_tags?.length || 0,
-    source: 'manual',
+    source: entry.source === 'vex-auto' ? 'auto' : 'manual',
     needsFix: false,
     run: entry.last_run,
   };
@@ -652,7 +656,8 @@ function expiryRow(entry: VEXExpiryTaskEntry): StatementRow {
  * What can be done about one expiring statement. Rescan does not help: the
  * expiry is a date in the config. A re-triage cannot renew a hand-written
  * statement (it wins over vex-auto on the same id, even once expired) or a
- * KEV-listed CVE (triage never exempts those).
+ * KEV-listed CVE (triage never exempts those). Extend on a vex-auto statement
+ * writes a hand-written override, which later triage runs do not replace.
  */
 function ExpiryActions({
   entry,
@@ -695,6 +700,13 @@ function ExpiryActions({
         buttons.push(
           <button key="retriage" type="button" disabled={busy} onClick={onRetriage}
             className={`${button} border-border text-text-secondary hover:bg-bg-tertiary`}>{busy ? 'Queuing…' : 'Re-triage'}</button>,
+        );
+      }
+      if (triageEnabled) {
+        buttons.push(
+          <button key="extend" type="button" disabled={busy} onClick={onExtend}
+            title="Save a hand-written statement with a new expiry. It overrides vex-auto for this CVE."
+            className={`${button} border-border text-text-secondary hover:bg-bg-tertiary`}>Extend…</button>,
         );
       }
       if (entry.last_run) notes.push(`Last run: ${runSummary(entry.last_run)}`);
