@@ -49,7 +49,7 @@ helm upgrade --install suppline ./charts/suppline \
 
 Point `sync[].target` (and `creds`) at your registry. The chart example uses `{{ env "SUPPLINE_REGISTRY_URL" }}`.
 
-The image defaults to `ghcr.io/daimoniac/suppline` (the web UI is built in); empty tags use `Chart.AppVersion`. Releases: [docs/RELEASE.md](../../docs/RELEASE.md).
+The image defaults to `ghcr.io/daimoniac/suppline` (the web UI is built in). An empty tag uses `Chart.AppVersion`, which is `latest` in git and the release version in the published chart. Releases: [docs/RELEASE.md](../../docs/RELEASE.md).
 
 ### Override config without editing the chart
 
@@ -99,7 +99,7 @@ Data PVCs may be retained (`helm.sh/resource-policy: keep`) so reinstalls can re
 | `backend.terminationGracePeriodSeconds` | Must exceed suppline's 60 s shutdown drain | `90` |
 | `trivy.cacheSizeLimit` | Size limit of the per-pod Trivy cache `emptyDir` | `15Gi` |
 | `backend.image.repository` | Backend image | `ghcr.io/daimoniac/suppline` |
-| `backend.image.tag` | Backend tag | `""` → `Chart.AppVersion` |
+| `backend.image.tag` | Backend tag | `""` → `Chart.AppVersion` (`latest` in git) |
 | `backend.supplineConfig` | Inline `suppline.yml` (overrides chart file) | unset (use chart `suppline.yml`) |
 | `backend.attestationKey.enabled` | Sign attestations | `true` |
 | `backend.secrets.*` | API key, cosign key, registry creds | via secrets file |

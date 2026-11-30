@@ -3,7 +3,9 @@ name: suppline
 description: Self-hosted Kubernetes image intake gateway — mirror, Trivy scan, CEL policy, Sigstore attestations
 type: application
 version: 0.1.0
-appVersion: "0.1.0"
+# "latest" tracks the moving GHCR tag. The release workflow replaces this with
+# the version it is publishing, so the OCI chart stays pinned.
+appVersion: "latest"
 keywords:
   - supply-chain
   - container-security

@@ -70,8 +70,13 @@ spec:
       containers:
       # Main application container
       - name: suppline
-        image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag | default .Chart.AppVersion }}"
+        {{- $tag := .Values.backend.image.tag | default .Chart.AppVersion }}
+        image: "{{ .Values.backend.image.repository }}:{{ $tag }}"
+        {{- if eq $tag "latest" }}
+        imagePullPolicy: Always
+        {{- else }}
         imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+        {{- end }}
         ports:
         # Ports come from suppline.yml (server.port, observability.port).
         - name: api

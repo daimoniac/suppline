@@ -36,7 +36,8 @@ backend:
     # Released images: ghcr.io/daimoniac/suppline:<semver> (see docs/RELEASE.md)
     repository: ghcr.io/daimoniac/suppline
     pullPolicy: IfNotPresent
-    # Empty → Chart.AppVersion (set on each v* release)
+    # Empty → Chart.AppVersion. In git that is "latest". A published chart's
+    # appVersion is the release version, so that chart stays pinned.
     tag: ""
 
   # The container ports come from suppline.yml (server.port, observability.port).

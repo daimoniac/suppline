@@ -45,7 +45,7 @@ helm upgrade --install suppline oci://ghcr.io/daimoniac/charts/suppline \
   -f values-secrets.yaml
 ```
 
-Empty image tags in the chart default to `Chart.AppVersion`, so a released chart pulls matching image tags.
+Empty image tags in the chart default to `Chart.AppVersion`. In git that is `latest`, so a checkout keeps pulling the newest image. The release job replaces `appVersion` with the version it is publishing, so a released chart pulls that version. The image tag has no `v` prefix (`0.17.2`, not `v0.17.2`).
 
 ## Verify with kind
 

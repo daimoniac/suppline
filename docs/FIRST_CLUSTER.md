@@ -21,7 +21,7 @@ You need a Kubernetes cluster you can install into, `helm`, `kubectl`, and [Kyve
 
 ## 1. Install suppline and the agent
 
-For a **lab** (a kind or minikube cluster you will delete), use the bundled registry and no volumes. The lab values file is in the repository, so run this from a checkout:
+For a **lab** (a kind or minikube cluster you will delete), use the bundled registry and no volumes. The lab values file is in the repository, so run this from a checkout. That chart's image tag is `latest`, the newest published image:
 
 ```bash
 cosign generate-key-pair   # asks for a password; keep cosign.key, it signs the attestations
