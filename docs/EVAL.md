@@ -71,6 +71,8 @@ curl -s -H "Authorization: Bearer demo" http://localhost:8080/api/v1/scans | hea
 | `demo-default` | No `policy:` at all, so the [built-in default](POLICY.md#default-policy) judges it. The UI shows that policy in words |
 | `demo-semver` | Repository sync with `semverRange: ">=3.20.0 <3.20.3"` + allow `^3\.20\.[0-2]$` → tags `3.20.0`, `3.20.1`, `3.20.2` |
 | `demo-vex` | Blocks `CVE-2023-5363` unless VEX-exempted; ships a `not_affected` exception so the image **passes** |
+| `demo-mal` | Declares npm `flatmap-stream@0.1.1` ([MAL-2025-20690](https://github.com/ossf/malicious-packages), the event-stream backdoor). The policy expression passes; the malicious-package gate **fails** it. The image carries the name and version only, not the package's code |
+| Malicious-package feed | Cloned on first start into the `malicious-data` volume (a few hundred MB). `demo-mal` stays unchecked until that clone finishes, then a rescan records the finding |
 | API key | Fixed `demo` — local eval only |
 
 Config lives in [`suppline.demo.yml`](https://github.com/daimoniac/suppline/blob/main/suppline.demo.yml).
@@ -83,6 +85,7 @@ Config lives in [`suppline.demo.yml`](https://github.com/daimoniac/suppline/blob
 - [ ] `demo-default` shows **passed**, with the default policy described in words rather than as a custom policy
 - [ ] `demo-semver` shows **three** tags (`3.20.0`, `3.20.1`, `3.20.2`)
 - [ ] `demo-vex` shows **passed** with `CVE-2023-5363` exempted (tag `3.18.3`; VEX Statements / scan detail)
+- [ ] `demo-mal` shows **failed** with `malicious packages found: MAL-2025-20690` (after the feed clone; the Malicious Packages view lists it)
 - [ ] Attestation gate POC admits pass / denies fail:
 
 ```bash

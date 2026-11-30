@@ -31,7 +31,7 @@ docker compose -f docker-compose.eval.yml up -d
 
 Open **http://localhost:8080** and log in with API key **`demo`**. The first boot pulls images and downloads Trivy's vulnerability database, so give it a few minutes.
 
-You should then see one image **pass** (with signed attestations) and one **fail**. Prove that gate without a cluster:
+You should then see one image **pass** (with signed attestations), one **fail**, and, once the malicious-package feed has been cloned, one **blocked** because it declares a known-malicious package. Prove the admit/deny gate without a cluster:
 
 ```bash
 docker compose -f docker-compose.eval.yml --profile eval-gate run --rm eval-gate

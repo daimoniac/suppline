@@ -54,6 +54,8 @@ services:
         condition: service_started
       postgres:
         condition: service_healthy
+      demo-mal:
+        condition: service_completed_successfully
     ports:
       - "8080:8080" # Web UI, API, Swagger
       - "9090:9090" # Metrics and health
@@ -71,6 +73,7 @@ services:
       - ./keys:/keys
       - ./suppline.demo.yml:/config/suppline.yml:ro
       - ./scripts/compose-suppline-entrypoint.sh:/compose-suppline-entrypoint.sh:ro
+      - malicious-data:/data
     entrypoint: ["/bin/sh", "/compose-suppline-entrypoint.sh"]
     networks:
       - suppline
@@ -103,6 +106,21 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
+
+  # Publishes demo-mal:1 into the bundled registry, then exits.
+  # The image declares npm flatmap-stream 0.1.1 (MAL-2025-20690) and does not
+  # contain that package's code. See scripts/seed-demo-mal.sh.
+  demo-mal:
+    image: public.ecr.aws/docker/library/alpine:3.20
+    depends_on:
+      registry:
+        condition: service_healthy
+    volumes:
+      - ./scripts/seed-demo-mal.sh:/seed-demo-mal.sh:ro
+    entrypoint: ["/bin/sh", "/seed-demo-mal.sh"]
+    networks:
+      - suppline
+    restart: "no"
 
   # Attestation gate POC (same SCAI checks as Kyverno admit/deny).
   # Usage: docker compose --profile eval-gate run --rm eval-gate
@@ -183,6 +201,8 @@ volumes:
   registry-data:
     driver: local
   postgres-data:
+    driver: local
+  malicious-data:
     driver: local
   ui-html:
     driver: local

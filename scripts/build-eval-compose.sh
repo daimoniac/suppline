@@ -96,6 +96,8 @@ services:
         condition: service_started
       postgres:
         condition: service_healthy
+      demo-mal:
+        condition: service_completed_successfully
     ports:
       - "\${SUPPLINE_UI_PORT:-8080}:8080"
       - "\${SUPPLINE_METRICS_PORT:-9090}:9090"
@@ -107,6 +109,7 @@ services:
       - KEYS_DIR=/keys/demo
     volumes:
       - keys:/keys
+      - malicious-data:/data
     configs:
       - source: suppline_yml
         target: /config/suppline.yml
@@ -120,6 +123,18 @@ services:
       timeout: 10s
       retries: 3
       start_period: 15s
+
+  # Publishes demo-mal:1 into the bundled registry, then exits.
+  demo-mal:
+    image: public.ecr.aws/docker/library/alpine:3.20
+    depends_on:
+      registry:
+        condition: service_healthy
+    configs:
+      - source: seed_demo_mal
+        target: /seed-demo-mal.sh
+    entrypoint: ["/bin/sh", "/seed-demo-mal.sh"]
+    restart: "no"
 
   # Attestation gate POC (the same SCAI checks Kyverno makes at admission).
   eval-gate:
@@ -153,6 +168,7 @@ volumes:
   postgres-data:
   trivy-cache:
   keys:
+  malicious-data:
 
 configs:
 EOF
@@ -160,3 +176,4 @@ emit_config suppline_yml suppline.demo.yml
 emit_config suppline_entrypoint scripts/compose-suppline-entrypoint.sh
 emit_config trivy_json_logs scripts/trivy-json-logs.sh
 emit_config eval_gate scripts/eval-attestation-gate.sh
+emit_config seed_demo_mal scripts/seed-demo-mal.sh

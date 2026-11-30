@@ -38,10 +38,10 @@ defaults:
   scaiValidityExtension: 7d
   vex-repo: false
 
-# Malicious-package detection clones ossf/malicious-packages (a few hundred MB);
-# off here so the eval boots fast.
+# On, so demo-mal matches. The first start clones ossf/malicious-packages
+# (a few hundred MB) into /data; later starts reuse the volume.
 malicious-packages:
-  enabled: false
+  enabled: true
 
 sync:
   # Guaranteed pass so first-run always produces attestations (demo policy).
@@ -103,3 +103,12 @@ sync:
         justification: vulnerable_code_not_in_execute_path
         detail: "Eval demo policy exception — cipher-init path not exercised in this image"
         expires_at: 2099-12-31T23:59:59Z
+
+# Published by scripts/seed-demo-mal.sh into the bundled registry before suppline
+# starts. The expression passes; the malicious-package gate fails the image
+# because its SBOM names npm flatmap-stream 0.1.1 (MAL-2025-20690).
+in-place:
+  - repository: registry:5000/demo-mal
+    policy:
+      expression: "true"
+      failureMessage: "demo-mal is blocked for a known-malicious package, not by this expression"
