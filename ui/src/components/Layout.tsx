@@ -20,12 +20,26 @@ export default function Layout() {
 
 function LayoutContent() {
   const { logout, apiClient } = useAuth();
-  const { filter, setFilter } = useImageUsageFilter();
+  const { filter, setFilter, setClusterCount } = useImageUsageFilter();
   const [isCompact, setIsCompact] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
   const [menuOpen, setMenuOpen] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const [mirrorEnabled, setMirrorEnabled] = useState(false);
   const [maliciousEnabled, setMaliciousEnabled] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiClient.getKubernetesClusters()
+      .then(clusters => {
+        if (!cancelled) setClusterCount(Array.isArray(clusters) ? clusters.length : 0);
+      })
+      .catch(() => {
+        if (!cancelled) setClusterCount(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient, setClusterCount]);
 
   useEffect(() => {
     let cancelled = false;

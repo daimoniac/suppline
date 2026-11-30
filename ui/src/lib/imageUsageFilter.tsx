@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-
-export type ImageUsageFilter = 'all' | 'in-use' | 'in-use-newer' | 'not-in-use';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { defaultImageUsageFilter, type ImageUsageFilter } from './imageUsageDefault';
 
 interface ImageUsageFilterContextValue {
   filter: ImageUsageFilter;
   setFilter: (next: ImageUsageFilter) => void;
+  /** How many cluster agents have reported. null until that is known. */
+  setClusterCount: (count: number) => void;
   /**
    * Query params for API requests (e.g. in_use_mode). Undefined when the filter is "all".
    * Prefer this over the legacy in_use boolean.
@@ -13,17 +14,11 @@ interface ImageUsageFilterContextValue {
 }
 
 const STORAGE_KEY = 'suppline:image-usage-filter';
+const EXPLICIT_KEY = 'suppline:image-usage-filter-explicit';
 
 const ImageUsageFilterContext = createContext<ImageUsageFilterContextValue | null>(null);
 
-function isValidFilter(value: string | null): value is ImageUsageFilter {
-  return value === 'all' || value === 'in-use' || value === 'in-use-newer' || value === 'not-in-use';
-}
-
-/**
- * Maps global image usage filter to query parameters understood by
- * /api/v1 (see parseListImageUsage in the API). Omits params when "all".
- */
+/** Query params for /api/v1. Omitted when the filter is "all". */
 function imageUsageToRequestParams(filter: ImageUsageFilter): Record<string, string> | undefined {
   switch (filter) {
     case 'all':
@@ -40,21 +35,30 @@ function imageUsageToRequestParams(filter: ImageUsageFilter): Record<string, str
 }
 
 export function ImageUsageFilterProvider({ children }: { children: React.ReactNode }) {
-  const [filter, setFilter] = useState<ImageUsageFilter>(() => {
-    if (typeof window === 'undefined') return 'in-use-newer';
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    return isValidFilter(stored) ? stored : 'in-use-newer';
-  });
+  const [stored, setStored] = useState<string | null>(() => (
+    typeof window === 'undefined' ? null : window.localStorage.getItem(STORAGE_KEY)
+  ));
+  const [explicit, setExplicit] = useState(() => (
+    typeof window !== 'undefined' && window.localStorage.getItem(EXPLICIT_KEY) === '1'
+  ));
+  // null until we know whether a cluster agent has reported.
+  const [clusterCount, setClusterCount] = useState<number | null>(null);
 
-  useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, filter);
-  }, [filter]);
+  const filter = defaultImageUsageFilter({ stored, explicit, clusterCount });
+
+  const setFilter = useCallback((next: ImageUsageFilter) => {
+    setStored(next);
+    setExplicit(true);
+    window.localStorage.setItem(STORAGE_KEY, next);
+    window.localStorage.setItem(EXPLICIT_KEY, '1');
+  }, []);
 
   const value = useMemo<ImageUsageFilterContextValue>(() => ({
     filter,
     setFilter,
+    setClusterCount,
     inUseRequestParams: imageUsageToRequestParams(filter),
-  }), [filter]);
+  }), [filter, setFilter, setClusterCount]);
 
   return <ImageUsageFilterContext.Provider value={value}>{children}</ImageUsageFilterContext.Provider>;
 }
