@@ -49,6 +49,15 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
+Backend pods. Kept off the Deployment selector, which is immutable, and on the
+Service selector so Postgres and the registry are not included.
+*/}}
+{{- define "suppline.apiSelectorLabels" -}}
+{{ include "suppline.selectorLabels" . }}
+app.kubernetes.io/component: api
+{{- end }}
+
+{{/*
 Create the name of the service account to use
 */}}
 {{- define "suppline.serviceAccountName" -}}

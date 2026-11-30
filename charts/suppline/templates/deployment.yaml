@@ -35,7 +35,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        {{- include "suppline.selectorLabels" . | nindent 8 }}
+        {{- include "suppline.apiSelectorLabels" . | nindent 8 }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -226,7 +226,7 @@ spec:
           - topologyKey: kubernetes.io/hostname
             labelSelector:
               matchLabels:
-                {{- include "suppline.selectorLabels" . | nindent 16 }}
+                {{- include "suppline.apiSelectorLabels" . | nindent 16 }}
       {{- end }}
       {{- with .Values.tolerations }}
       tolerations:

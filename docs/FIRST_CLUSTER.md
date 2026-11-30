@@ -35,11 +35,10 @@ helm upgrade --install suppline charts/suppline -n suppline --create-namespace \
 
 For a **real cluster**, bring your own registry (Harbor, ECR, ACR, Artifactory) instead: leave `registry.enabled` at `false` and set `SUPPLINE_REGISTRY_URL`, `SUPPLINE_REGISTRY_USERNAME` and `SUPPLINE_REGISTRY_PASSWORD` in `values-secrets.yaml` (see [REGISTRY.md](REGISTRY.md) and `charts/suppline/values-secrets.yaml.example`). Do not use the bundled registry for anything you keep. Kyverno and the nodes must reach it, trust its self-signed certificate and authenticate to it, and none of that is set up by default; [Lab only: use the bundled registry](#lab-only-use-the-bundled-registry) shows the steps.
 
-Reach the API from your machine. Use the pod rather than the Service, because the bundled Postgres and registry pods match the Service's label selector too:
+Reach the UI and API from your machine. The Service selects every backend pod (`app.kubernetes.io/component=api`), including each replica:
 
 ```bash
-kubectl -n suppline port-forward \
-  $(kubectl -n suppline get pods -l 'app.kubernetes.io/name=suppline,!app.kubernetes.io/component' -o name) 8080:8080
+kubectl -n suppline port-forward svc/suppline 8080:8080
 ```
 
 Install the agent in the same cluster. It lists pods and workloads read-only and sends the images to suppline:

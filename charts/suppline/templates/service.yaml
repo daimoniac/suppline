@@ -16,7 +16,7 @@ spec:
     targetPort: ops
     protocol: TCP
   selector:
-    {{- include "suppline.selectorLabels" . | nindent 4 }}
+    {{- include "suppline.apiSelectorLabels" . | nindent 4 }}
 ---
 apiVersion: v1
 kind: Service
@@ -36,4 +36,4 @@ spec:
     targetPort: ops
     protocol: TCP
   selector:
-    {{- include "suppline.selectorLabels" . | nindent 4 }}
+    {{- include "suppline.apiSelectorLabels" . | nindent 4 }}
