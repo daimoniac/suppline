@@ -18,6 +18,9 @@ postgres:
     enabled: false
 
 persistence:
+  # No volume: the writable suppline.yml lasts until the pod is replaced.
+  config:
+    enabled: false
   trivyCache:
     enabled: false
 

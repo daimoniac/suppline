@@ -39,7 +39,8 @@ From this repository:
 ```bash
 cp charts/suppline/values-secrets.yaml.example charts/suppline/values-secrets.yaml
 # Edit secrets: SUPPLINE_API_KEY, ATTESTATION_KEY*, SUPPLINE_REGISTRY_*, upstream creds
-# Edit sync/policy: either charts/suppline/suppline.yml or backend.supplineConfig in values
+# Edit sync/policy: either charts/suppline/suppline.yml or backend.supplineConfig in values.
+# The pod keeps a writable copy (persistence.config); the UI edits that copy.
 
 helm upgrade --install suppline ./charts/suppline \
   -n suppline --create-namespace \

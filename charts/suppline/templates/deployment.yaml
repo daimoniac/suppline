@@ -4,6 +4,10 @@
 {{- if and .Values.persistence.trivyCache.enabled (gt (int .Values.backend.replicaCount) 1) (ne .Values.persistence.trivyCache.accessMode "ReadWriteMany") }}
 {{- fail "persistence.trivyCache with more than one replica needs accessMode ReadWriteMany; or leave it disabled for a per-pod emptyDir" }}
 {{- end }}
+{{- if and .Values.persistence.config.enabled (gt (int .Values.backend.replicaCount) 1) (ne .Values.persistence.config.accessMode "ReadWriteMany") }}
+{{- fail "persistence.config with more than one replica needs accessMode ReadWriteMany; or leave it disabled for a per-pod emptyDir" }}
+{{- end }}
+{{- $tag := .Values.backend.image.tag | default .Chart.AppVersion }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -49,8 +53,31 @@ spec:
         runAsUser: {{ .Values.backend.securityContext.runAsUser }}
         runAsGroup: {{ .Values.backend.securityContext.runAsGroup }}
         fsGroup: {{ .Values.backend.securityContext.fsGroup }}
-      {{- if or .Values.postgres.enabled .Values.registry.enabled }}
       initContainers:
+      - name: seed-config
+        image: "{{ .Values.backend.image.repository }}:{{ $tag }}"
+        {{- if eq $tag "latest" }}
+        imagePullPolicy: Always
+        {{- else }}
+        imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+        {{- end }}
+        command:
+          - sh
+          - -c
+          - |
+            if [ ! -s /config/suppline.yml ]; then
+              cp /config-src/suppline.yml /config/suppline.yml
+            fi
+        volumeMounts:
+          - name: config
+            mountPath: /config
+          - name: config-src
+            mountPath: /config-src
+            readOnly: true
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
       {{- if .Values.postgres.enabled }}
       - name: wait-postgres
         image: {{ .Values.postgres.image | quote }}
@@ -66,11 +93,9 @@ spec:
       {{- if .Values.registry.enabled }}
       {{- include "suppline.registryCertInitContainer" . | nindent 6 }}
       {{- end }}
-      {{- end }}
       containers:
       # Main application container
       - name: suppline
-        {{- $tag := .Values.backend.image.tag | default .Chart.AppVersion }}
         image: "{{ .Values.backend.image.repository }}:{{ $tag }}"
         {{- if eq $tag "latest" }}
         imagePullPolicy: Always
@@ -119,7 +144,6 @@ spec:
           mountPath: /tmp
         - name: config
           mountPath: /config
-          readOnly: true
         - name: cache
           mountPath: /home/suppline/.cache
         {{- if .Values.registry.enabled }}
@@ -202,6 +226,13 @@ spec:
         emptyDir: {}
       {{- end }}
       - name: config
+      {{- if .Values.persistence.config.enabled }}
+        persistentVolumeClaim:
+          claimName: {{ include "suppline.fullname" . }}-config
+      {{- else }}
+        emptyDir: {}
+      {{- end }}
+      - name: config-src
         configMap:
           name: {{ include "suppline.fullname" . }}-config
           items:

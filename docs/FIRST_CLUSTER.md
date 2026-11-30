@@ -68,7 +68,9 @@ Read it before you use it:
 - Two repositories that flatten to the same name are warned about. Give all but one a hand-written `target`.
 - Pass `?mirror=<registry/prefix>` to write a literal target. Without it the targets read `{{ env "SUPPLINE_REGISTRY_URL" }}`, which is what you want in the config file.
 
-Paste the entries under `sync:` in your `suppline.yml` (the chart's `backend.supplineConfig`), then upgrade the release:
+The chart seeds `suppline.yml` onto a writable file at `/config/suppline.yml`, and the UI writes that file. Removing an unused repository, and the other edits on that page, need this. A lab install keeps the file in an emptyDir: it lasts until the pod is replaced, and the replacement takes the chart file again. A kept cluster leaves `persistence.config.enabled` (the default), so the file survives a restart; delete that volume before a Helm upgrade if you want the chart file to replace it.
+
+Paste the plan under `sync:` in the chart file and upgrade. On a lab install the new pod picks it up:
 
 ```bash
 helm upgrade suppline charts/suppline -n suppline --reuse-values \

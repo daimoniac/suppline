@@ -183,6 +183,14 @@ postgres:
 
 # Persistence configuration
 persistence:
+  # Writable copy of suppline.yml, seeded from the chart on first start.
+  # The UI edits this copy. Disabled: a per-pod emptyDir, reseeded whenever
+  # the pod is replaced. Enabled with more than one replica: ReadWriteMany.
+  config:
+    enabled: true
+    storageClassName: ""
+    accessMode: ReadWriteOnce
+    size: 1Gi
   # Trivy cache volume. Disabled: a per-pod emptyDir (trivy.cacheSizeLimit),
   # refilled at pod start. Enabled with more than one replica: ReadWriteMany.
   trivyCache:
