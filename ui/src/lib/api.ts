@@ -300,14 +300,15 @@ export class APIClient {
   async getRuntimeUnusedWhitelist(): Promise<RuntimeUnusedWhitelistResponse> {
     return this.request<RuntimeUnusedWhitelistResponse>('/api/v1/tasks/runtime-unused-whitelist');
   }
-  async addRuntimeUnusedWhitelist(repository: string): Promise<void> {
-    await this.request('/api/v1/tasks/runtime-unused-whitelist', {
+  // Sets or removes allowUnused on the repository's sync entries in suppline.yml.
+  async addRuntimeUnusedWhitelist(repository: string): Promise<ConfigEditResult> {
+    return this.request<ConfigEditResult>('/api/v1/tasks/runtime-unused-whitelist', {
       method: 'POST',
       body: JSON.stringify({ repository }),
     });
   }
-  async removeRuntimeUnusedWhitelist(repository: string): Promise<void> {
-    await this.request('/api/v1/tasks/runtime-unused-whitelist', {
+  async removeRuntimeUnusedWhitelist(repository: string): Promise<ConfigEditResult> {
+    return this.request<ConfigEditResult>('/api/v1/tasks/runtime-unused-whitelist', {
       method: 'DELETE',
       body: JSON.stringify({ repository }),
     });

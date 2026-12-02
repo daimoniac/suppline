@@ -455,6 +455,30 @@ func (c *RegsyncConfig) GetTargetRepositories() []string {
 	return targets
 }
 
+// WantsSemverSuggestions reports whether the semver range task covers entry.
+func (s SyncEntry) WantsSemverSuggestions() bool {
+	return s.SemverSuggestions == nil || *s.SemverSuggestions
+}
+
+// AllowUnusedRepositories returns the target repositories of active entries
+// with allowUnused set. For type=image entries the tag is stripped.
+func (c *RegsyncConfig) AllowUnusedRepositories() map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, sync := range c.Active() {
+		if !sync.AllowUnused {
+			continue
+		}
+		target := sync.Target
+		if sync.Type == "image" {
+			if idx := strings.LastIndex(target, ":"); idx != -1 {
+				target = target[:idx]
+			}
+		}
+		out[target] = struct{}{}
+	}
+	return out
+}
+
 // GetRescanInterval returns the rescan interval for a specific target repository
 // Returns the sync entry's interval if specified, otherwise the default, otherwise 7d
 // Handles both type=repository (exact match) and type=image (strips tag for matching)

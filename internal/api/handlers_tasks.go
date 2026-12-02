@@ -10,8 +10,10 @@ import (
 	"time"
 
 	semver "github.com/Masterminds/semver/v3"
+	"github.com/daimoniac/suppline/internal/policy/catalog"
 	"github.com/daimoniac/suppline/internal/semverutil"
 	"github.com/daimoniac/suppline/internal/statestore"
+	"github.com/daimoniac/suppline/internal/triage/yamledit"
 )
 
 // SemverUpdateEntry describes the state of a single sync entry with semverRange.
@@ -75,10 +77,12 @@ type VEXExpiryTasksResponse struct {
 	TriageEnabled bool `json:"triage_enabled"`
 }
 
+// RuntimeUnusedWhitelistResponse lists repositories whose sync entry sets allowUnused.
 type RuntimeUnusedWhitelistResponse struct {
 	Repositories []string `json:"repositories"`
 }
 
+// RuntimeUnusedWhitelistRequest names one repository to allow or disallow being unused.
 type RuntimeUnusedWhitelistRequest struct {
 	Repository string `json:"repository"`
 }
@@ -116,7 +120,7 @@ func (s *APIServer) handleGetSemverUpdateTasks(w http.ResponseWriter, r *http.Re
 	running := s.runningConfig()
 	_ = running.ForEachActive(func(i int) error {
 		entry := running.Sync[i]
-		if entry.Tags == nil || len(entry.Tags.SemverRange) == 0 {
+		if entry.Tags == nil || len(entry.Tags.SemverRange) == 0 || !entry.WantsSemverSuggestions() {
 			return nil
 		}
 		candidates = append(candidates, internalSemverEntry{
@@ -353,81 +357,78 @@ func (s *APIServer) handleRuntimeUnusedWhitelistRouter(w http.ResponseWriter, r 
 	switch r.Method {
 	case http.MethodGet:
 		s.handleGetRuntimeUnusedWhitelist(w, r)
-		return
 	case http.MethodPost:
-		if s.config.ReadOnly {
-			s.respondError(w, http.StatusForbidden, "API is in read-only mode")
-			return
-		}
-		s.handleAddRuntimeUnusedWhitelist(w, r)
-		return
+		s.handleSetRuntimeUnusedWhitelist(w, r, true)
 	case http.MethodDelete:
-		if s.config.ReadOnly {
-			s.respondError(w, http.StatusForbidden, "API is in read-only mode")
-			return
-		}
-		s.handleRemoveRuntimeUnusedWhitelist(w, r)
-		return
+		s.handleSetRuntimeUnusedWhitelist(w, r, false)
 	default:
 		s.respondError(w, http.StatusMethodNotAllowed, "Method not allowed")
 	}
 }
 
+// handleGetRuntimeUnusedWhitelist lists repositories whose sync entry sets allowUnused.
+//
+// @Summary     List repositories allowed to be unused
+// @Description Lists the repositories whose sync or in-place entry in suppline.yaml sets allowUnused. The unused-repository task skips them.
+// @Tags        Tasks
+// @Produce     json
+// @Success     200  {object}  RuntimeUnusedWhitelistResponse
+// @Security    BearerAuth
+// @Router      /tasks/runtime-unused-whitelist [get]
 func (s *APIServer) handleGetRuntimeUnusedWhitelist(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.stateStore.ListRuntimeUnusedRepositoryWhitelist(r.Context())
-	if err != nil {
-		s.respondStoreError(w, err, fmt.Sprintf("Failed to list runtime-unused whitelist: %v", err))
-		return
+	repositories := make([]string, 0)
+	for repository := range s.allowUnusedRepositories() {
+		repositories = append(repositories, repository)
 	}
-
-	repositories := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		repositories = append(repositories, entry.Repository)
-	}
-
+	sort.Strings(repositories)
 	s.respondJSON(w, http.StatusOK, RuntimeUnusedWhitelistResponse{Repositories: repositories})
 }
 
-func (s *APIServer) handleAddRuntimeUnusedWhitelist(w http.ResponseWriter, r *http.Request) {
+// handleSetRuntimeUnusedWhitelist sets or removes allowUnused on the sync entries of one repository.
+//
+// @Summary     Allow or disallow a repository to be unused
+// @Description POST sets allowUnused: true on the repository's sync or in-place entries in suppline.yaml, DELETE removes it. The change is committed to the config repository when one is configured.
+// @Tags        Tasks
+// @Accept      json
+// @Produce     json
+// @Param       request  body      RuntimeUnusedWhitelistRequest  true  "Repository"
+// @Success     200      {object}  ConfigEditResult
+// @Failure     400      {object}  map[string]string
+// @Failure     403      {object}  map[string]string
+// @Failure     409      {object}  map[string]string
+// @Security    BearerAuth
+// @Router      /tasks/runtime-unused-whitelist [post]
+// @Router      /tasks/runtime-unused-whitelist [delete]
+func (s *APIServer) handleSetRuntimeUnusedWhitelist(w http.ResponseWriter, r *http.Request, allow bool) {
+	if s.config.ReadOnly {
+		s.respondError(w, http.StatusForbidden, "API is in read-only mode")
+		return
+	}
 	var req RuntimeUnusedWhitelistRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		s.respondError(w, http.StatusBadRequest, fmt.Sprintf("Invalid request body: %v", err))
 		return
 	}
-
 	repository := strings.TrimSpace(req.Repository)
 	if repository == "" {
 		s.respondError(w, http.StatusBadRequest, "repository is required")
 		return
 	}
-
-	if err := s.stateStore.AddRuntimeUnusedRepositoryWhitelist(r.Context(), repository); err != nil {
-		s.respondStoreError(w, err, fmt.Sprintf("Failed to add runtime-unused whitelist entry: %v", err))
-		return
+	message := "chore(config): allow unused repository " + repository + " [skip ci]"
+	if !allow {
+		message = "chore(config): stop allowing unused repository " + repository + " [skip ci]"
 	}
-
-	s.respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	s.applyConfigEdit(w, r, message, func(current []byte) ([]byte, int, error) {
+		return yamledit.SetAllowUnused(current, repository, allow)
+	}, func(cat *catalog.ConfigCatalog) (int, error) {
+		return cat.SetAllowUnused(repository, allow)
+	}, nil)
 }
 
-func (s *APIServer) handleRemoveRuntimeUnusedWhitelist(w http.ResponseWriter, r *http.Request) {
-	var req RuntimeUnusedWhitelistRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		s.respondError(w, http.StatusBadRequest, fmt.Sprintf("Invalid request body: %v", err))
-		return
-	}
-
-	repository := strings.TrimSpace(req.Repository)
-	if repository == "" {
-		s.respondError(w, http.StatusBadRequest, "repository is required")
-		return
-	}
-
-	if err := s.stateStore.RemoveRuntimeUnusedRepositoryWhitelist(r.Context(), repository); err != nil {
-		s.respondStoreError(w, err, fmt.Sprintf("Failed to remove runtime-unused whitelist entry: %v", err))
-		return
-	}
-
-	s.respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+// allowUnusedRepositories returns the repositories whose running sync entry
+// sets allowUnused.
+func (s *APIServer) allowUnusedRepositories() map[string]struct{} {
+	return s.runningConfig().AllowUnusedRepositories()
 }
 
 var lowerOnlyRangeRe = regexp.MustCompile(`^>=\s*(\S+)\s*$`)

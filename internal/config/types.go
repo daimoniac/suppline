@@ -229,6 +229,13 @@ type SyncEntry struct {
 	// defaults of the same name for this repository. Nil inherits.
 	CreateVulnerabilityAttestation *bool `yaml:"createVulnerabilityAttestation,omitempty"`
 	CreateSBOMAttestation          *bool `yaml:"createSBOMAttestation,omitempty"`
+	// SemverSuggestions false keeps this entry out of the semver range task.
+	// Nil means true.
+	SemverSuggestions *bool `yaml:"semverSuggestions,omitempty"`
+	// AllowUnused keeps this entry out of the unused-repository task: it is
+	// needed although no cluster runs it, e.g. an image a custom resource
+	// names for a disabled feature.
+	AllowUnused bool `yaml:"allowUnused,omitempty"`
 
 	// InPlace marks an entry built from the in-place section: its repository
 	// is scanned and attested where it lives and the mirror never touches it.
@@ -254,6 +261,8 @@ type InPlaceEntry struct {
 	ScanRequesters                 []string             `yaml:"scan-requesters,omitempty"`
 	CreateVulnerabilityAttestation *bool                `yaml:"createVulnerabilityAttestation,omitempty"`
 	CreateSBOMAttestation          *bool                `yaml:"createSBOMAttestation,omitempty"`
+	SemverSuggestions              *bool                `yaml:"semverSuggestions,omitempty"`
+	AllowUnused                    bool                 `yaml:"allowUnused,omitempty"`
 }
 
 // syncEntry converts an in-place entry to the internal per-repository record.
@@ -273,6 +282,8 @@ func (e InPlaceEntry) syncEntry() SyncEntry {
 		SCAIValidityExtension:          e.SCAIValidityExtension,
 		CreateVulnerabilityAttestation: e.CreateVulnerabilityAttestation,
 		CreateSBOMAttestation:          e.CreateSBOMAttestation,
+		SemverSuggestions:              e.SemverSuggestions,
+		AllowUnused:                    e.AllowUnused,
 		CleanupTags:                    &disabled,
 		CleanupKeepRunning:             &disabled,
 		InPlace:                        true,

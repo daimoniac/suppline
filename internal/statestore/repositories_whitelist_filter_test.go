@@ -40,17 +40,15 @@ func TestListRepositories_InUseFilterIncludesWhitelistedInBothModes(t *testing.T
 		}
 	}
 
-	// Both repositories are not runtime-used; one is explicitly whitelisted.
+	// Both repositories are not runtime-used; one has allowUnused in the config.
 	whitelistedRepo := "example.com/whitelisted"
 	normalRepo := "example.com/normal"
 	recordScan(whitelistedRepo, "sha256:111", "1.0.0")
 	recordScan(normalRepo, "sha256:222", "1.0.0")
 
-	if err := store.AddRuntimeUnusedRepositoryWhitelist(ctx, whitelistedRepo); err != nil {
-		t.Fatalf("failed to add whitelist entry: %v", err)
-	}
+	allowUnused := map[string]struct{}{whitelistedRepo: {}}
 
-	inUseResp, err := store.ListRepositories(ctx, RepositoryFilter{ImageUsage: ImageUsageInUse, Limit: 100})
+	inUseResp, err := store.ListRepositories(ctx, RepositoryFilter{ImageUsage: ImageUsageInUse, AllowUnused: allowUnused, Limit: 100})
 	if err != nil {
 		t.Fatalf("failed to list repositories (in_use=true): %v", err)
 	}
@@ -64,7 +62,7 @@ func TestListRepositories_InUseFilterIncludesWhitelistedInBothModes(t *testing.T
 		t.Fatalf("expected Whitelisted=true for %s", whitelistedRepo)
 	}
 
-	notInUseResp, err := store.ListRepositories(ctx, RepositoryFilter{ImageUsage: ImageUsageNotInUse, Limit: 100})
+	notInUseResp, err := store.ListRepositories(ctx, RepositoryFilter{ImageUsage: ImageUsageNotInUse, AllowUnused: allowUnused, Limit: 100})
 	if err != nil {
 		t.Fatalf("failed to list repositories (in_use=false): %v", err)
 	}
@@ -90,4 +88,29 @@ func TestListRepositories_InUseFilterIncludesWhitelistedInBothModes(t *testing.T
 		t.Fatalf("expected Whitelisted=false for %s", normalRepo)
 	}
 
+}
+
+func TestLegacyRuntimeUnusedWhitelistListsRows(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+
+	empty, err := store.LegacyRuntimeUnusedWhitelist(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty) != 0 {
+		t.Fatalf("expected no rows, got %v", empty)
+	}
+	for _, repo := range []string{"example.com/b", "example.com/a"} {
+		if _, err := store.db.ExecContext(ctx, `INSERT INTO runtime_unused_repository_whitelist (repository) VALUES (?)`, repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := store.LegacyRuntimeUnusedWhitelist(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "example.com/a" || got[1] != "example.com/b" {
+		t.Fatalf("got %v", got)
+	}
 }

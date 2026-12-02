@@ -52,6 +52,8 @@ func mirrorView(cfg *config.RegsyncConfig) mirrorSettings {
 		entry.Ignore = false
 		entry.CreateVulnerabilityAttestation = nil
 		entry.CreateSBOMAttestation = nil
+		entry.SemverSuggestions = nil
+		entry.AllowUnused = false
 		view.sync[i] = entry
 	}
 	return view

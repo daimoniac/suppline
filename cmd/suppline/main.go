@@ -140,6 +140,7 @@ func run() error {
 	}
 	healthChecker.UpdateComponentHealth("database", observability.StatusHealthy, "")
 	logger.Debug("state store initialized")
+	warnLegacyRuntimeUnusedWhitelist(ctx, store, regsyncCfg, logger)
 
 	logger.Debug("initializing task queue",
 		"buffer_size", cfg.Queue.BufferSize)
@@ -710,4 +711,34 @@ func authenticateCosignRegistries(ctx context.Context, regsyncCfg *config.Regsyn
 	}
 
 	return nil
+}
+
+// legacyWhitelistReader reads the database whitelist allowUnused replaced.
+type legacyWhitelistReader interface {
+	LegacyRuntimeUnusedWhitelist(ctx context.Context) ([]string, error)
+}
+
+// warnLegacyRuntimeUnusedWhitelist logs database whitelist rows that no sync
+// entry covers with allowUnused, so they can be moved into suppline.yml.
+func warnLegacyRuntimeUnusedWhitelist(ctx context.Context, store statestore.StateStoreQuery, cfg *config.RegsyncConfig, logger *slog.Logger) {
+	reader, ok := store.(legacyWhitelistReader)
+	if !ok {
+		return
+	}
+	legacy, err := reader.LegacyRuntimeUnusedWhitelist(ctx)
+	if err != nil {
+		logger.Warn("cannot read the legacy runtime-unused whitelist", "error", err.Error())
+		return
+	}
+	allowed := cfg.AllowUnusedRepositories()
+	var missing []string
+	for _, repository := range legacy {
+		if _, ok := allowed[repository]; !ok {
+			missing = append(missing, repository)
+		}
+	}
+	if len(missing) > 0 {
+		logger.Warn("the runtime-unused whitelist moved to suppline.yml and these database entries are no longer read; set allowUnused: true on their sync entries",
+			"repositories", missing)
+	}
 }

@@ -370,18 +370,6 @@ type StateStoreQuery interface {
 	// cluster runs, including digests the tag has moved off (Superseded). It is the
 	// set GetPolicyOutcomeSummary counts as Runtime.
 	ListRunningPolicyFailures(ctx context.Context) ([]*ScanRecord, error)
-
-	// ListRuntimeUnusedRepositoryWhitelist returns repositories excluded from
-	// runtime-unused housekeeping tasks.
-	ListRuntimeUnusedRepositoryWhitelist(ctx context.Context) ([]RuntimeUnusedRepositoryWhitelistEntry, error)
-
-	// AddRuntimeUnusedRepositoryWhitelist adds one repository to the runtime-unused
-	// housekeeping whitelist.
-	AddRuntimeUnusedRepositoryWhitelist(ctx context.Context, repository string) error
-
-	// RemoveRuntimeUnusedRepositoryWhitelist removes one repository from the
-	// runtime-unused housekeeping whitelist.
-	RemoveRuntimeUnusedRepositoryWhitelist(ctx context.Context, repository string) error
 }
 
 // RepositoryFilter defines criteria for listing repositories
@@ -390,9 +378,12 @@ type RepositoryFilter struct {
 	PolicyStatus string // "passed", "failed", or "pending"; empty = no filter
 	MaxAge       int    // Maximum age of last scan in seconds (0 = no limit)
 	ImageUsage   ImageUsage
-	SortBy       string // Sorting option: "age_desc" (default), "name_asc", "name_desc"
-	Limit        int
-	Offset       int
+	// AllowUnused names repositories whose sync entry sets allowUnused. They
+	// count as in use and are marked Whitelisted.
+	AllowUnused map[string]struct{}
+	SortBy      string // Sorting option: "age_desc" (default), "name_asc", "name_desc"
+	Limit       int
+	Offset      int
 }
 
 // RepositoriesListResponse represents the response for listing repositories
@@ -401,20 +392,16 @@ type RepositoriesListResponse struct {
 	Total        int
 }
 
-// RuntimeUnusedRepositoryWhitelistEntry represents one repository exempted
-// from runtime-unused housekeeping tasks.
-type RuntimeUnusedRepositoryWhitelistEntry struct {
-	Repository string
-	CreatedAt  int64 // Unix timestamp in seconds
-}
-
 // RepositoryTagFilter defines criteria for listing tags in a repository
 type RepositoryTagFilter struct {
 	Search     string
 	ExactMatch bool // use exact equality instead of prefix match (used for rescan lookups)
 	ImageUsage ImageUsage
-	Limit      int
-	Offset     int
+	// AllowUnused reports that the repository's sync entry sets allowUnused:
+	// in-use tag views list all its tags, marked Whitelisted.
+	AllowUnused bool
+	Limit       int
+	Offset      int
 }
 
 // ScanRecord represents a complete scan result for an image digest

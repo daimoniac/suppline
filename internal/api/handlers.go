@@ -1074,6 +1074,7 @@ func (s *APIServer) handleListRepositories(w http.ResponseWriter, r *http.Reques
 		PolicyStatus: parseQueryParam(r, "policy_status"),
 		MaxAge:       parseQueryParamInt(r, "max_age", 0),
 		ImageUsage:   imageUsage,
+		AllowUnused:  s.allowUnusedRepositories(),
 		SortBy:       parseQueryParam(r, "sort_by"),
 		Limit:        parseQueryParamInt(r, "limit", 100),
 		Offset:       parseQueryParamInt(r, "offset", 0),
@@ -1136,11 +1137,13 @@ func (s *APIServer) handleGetRepository(w http.ResponseWriter, r *http.Request) 
 	// Parse query parameters
 	imageUsage := parseImageUsageQuery(r)
 
+	_, allowUnused := s.allowUnusedRepositories()[name]
 	filter := statestore.RepositoryTagFilter{
-		Search:     parseQueryParam(r, "search"),
-		ImageUsage: imageUsage,
-		Limit:      parseQueryParamInt(r, "limit", 100),
-		Offset:     parseQueryParamInt(r, "offset", 0),
+		Search:      parseQueryParam(r, "search"),
+		ImageUsage:  imageUsage,
+		AllowUnused: allowUnused,
+		Limit:       parseQueryParamInt(r, "limit", 100),
+		Offset:      parseQueryParamInt(r, "offset", 0),
 	}
 
 	// Get repository from state store

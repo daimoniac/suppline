@@ -216,18 +216,6 @@ func (m *mockStateStore) GetPolicyOutcomeSummary(ctx context.Context) (statestor
 	return statestore.PolicyOutcomeSummary{}, nil
 }
 
-func (m *mockStateStore) ListRuntimeUnusedRepositoryWhitelist(ctx context.Context) ([]statestore.RuntimeUnusedRepositoryWhitelistEntry, error) {
-	return []statestore.RuntimeUnusedRepositoryWhitelistEntry{}, nil
-}
-
-func (m *mockStateStore) AddRuntimeUnusedRepositoryWhitelist(ctx context.Context, repository string) error {
-	return nil
-}
-
-func (m *mockStateStore) RemoveRuntimeUnusedRepositoryWhitelist(ctx context.Context, repository string) error {
-	return nil
-}
-
 func TestNewAPIServer(t *testing.T) {
 	cfg := &config.APIConfig{
 		Port:     8080,
