@@ -189,14 +189,9 @@ func (s *Store) ListRepositories(ctx context.Context, filter RepositoryFilter) (
 		return nil, err
 	}
 
-	whitelistSet, err := s.runtimeUnusedRepositoryWhitelistSet(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	for i, repoID := range repoIDs {
 		repositories[i].RuntimeUsed = runtimeUsedByRepoID[repoID]
-		_, repositories[i].Whitelisted = whitelistSet[repositories[i].Name]
+		_, repositories[i].Whitelisted = filter.AllowUnused[repositories[i].Name]
 	}
 
 	if filter.ImageUsage != ImageUsageAll || filter.PolicyStatus != "" {
@@ -370,10 +365,7 @@ func (s *Store) repositoryRuntimeUsageByID(ctx context.Context, repoNamesByID ma
 
 // GetRepository returns a repository with all its tags
 func (s *Store) GetRepository(ctx context.Context, name string, filter RepositoryTagFilter) (*RepositoryDetail, error) {
-	isWhitelisted, err := s.isRuntimeUnusedRepositoryWhitelisted(ctx, name)
-	if err != nil {
-		return nil, err
-	}
+	isWhitelisted := filter.AllowUnused
 
 	effectiveTagFilter := (filter.ImageUsage == ImageUsageInUse || filter.ImageUsage == ImageUsageInUseOrNewerSemver) && !isWhitelisted
 
@@ -398,7 +390,7 @@ func (s *Store) GetRepository(ctx context.Context, name string, filter Repositor
 	}
 
 	var total int
-	err = s.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total)
+	err := s.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total)
 	if err != nil {
 		return nil, errors.NewTransientf("failed to count tags: %w", err)
 	}

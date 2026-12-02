@@ -574,6 +574,38 @@ func (c *ConfigCatalog) AddCooldownRelease(repository string, release config.Coo
 	return updated, nil
 }
 
+// SetAllowUnused sets AllowUnused on every sync and in-place entry of
+// repository. It returns the number of entries for repository.
+func (c *ConfigCatalog) SetAllowUnused(repository string, allow bool) (int, error) {
+	if c == nil || c.config == nil {
+		return 0, fmt.Errorf("no configuration catalog")
+	}
+	repository = strings.TrimSpace(repository)
+	if repository == "" {
+		return 0, fmt.Errorf("repository must not be empty")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	matched := 0
+	err := c.editLocked(func(next *config.RegsyncConfig) error {
+		for i := range next.Sync {
+			if targetRepository(next.Sync[i]) != repository {
+				continue
+			}
+			next.Sync[i].AllowUnused = allow
+			matched++
+		}
+		if matched == 0 {
+			return fmt.Errorf("no sync entry for repository %s", repository)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return matched, nil
+}
+
 // RemoveSyncTargets drops sync entries whose target matches one of targets.
 func (c *ConfigCatalog) RemoveSyncTargets(targets []string) (int, error) {
 	if c == nil || c.config == nil {

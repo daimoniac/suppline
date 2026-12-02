@@ -141,6 +141,8 @@ sync:
       semverRange: [string]     # Semver ranges; several are OR
       newest: int               # Keep only the N tags built last (optional)
     cleanupKeepRunning: bool  # Cleanup keeps tags a cluster runs (default: false)
+    semverSuggestions: bool   # false: no semver range suggestions in the Tasks view (default: true)
+    allowUnused: bool         # true: the Tasks view does not list it as unused (default: false)
     suppline-ignore: bool   # If true, the entry is only mirrored: no scan, policy, or attestation (default: false)
     rescanInterval: string  # Rescan interval override (optional)
     createVulnerabilityAttestation: bool  # Override the default for this entry (optional)
@@ -168,6 +170,8 @@ in-place:
     scaiValidityExtension: string
     createVulnerabilityAttestation: bool
     createSBOMAttestation: bool
+    semverSuggestions: bool
+    allowUnused: bool
     policy: {expression: string, failureMessage: string}
     vex-repo: bool
     vex: [...]                # Same statements as on sync entries
@@ -277,6 +281,31 @@ sync:
 - A cluster that stopped reporting still counts: its last report keeps its tags.
 - **Without any cluster report**, for example right after the database is rebuilt, cleanup deletes none of the tags it would otherwise delete for that target, apart from cosign `.sig`/`.att` tags whose subject is gone. It deletes them on a later pass once a cluster has reported.
 - Tags are matched by repository and tag name. A pod that pulls only by digest does not keep a tag.
+
+### Images no cluster runs
+
+Some images have to be mirrored and attested although no pod ever runs them. An example is the fluent-bit image that a PerconaServerMongoDB resource names while its log collector is disabled: the operator admits the resource only if the image passes, but never starts it.
+
+The Tasks view compares sync entries with what clusters run, so it flags such entries. Two settings on the sync or in-place entry stop that:
+
+- `allowUnused: true` keeps the entry out of the unused-repository task. Its repository counts as in use in the repository views, which show all of its tags. The Tasks view's **Whitelist** button sets this key in `suppline.yml` (committed when a `config_repo` is configured), and **Remove from whitelist** deletes it.
+- `semverSuggestions: false` keeps an entry with `tags.semverRange` out of the semver range task (out of bounds and tighten).
+
+```yaml
+sync:
+  - source: docker.io/percona/fluentbit
+    target: registry.example.com/percona/fluentbit
+    type: repository
+    allowUnused: true          # named by the PSMDB resource, log collector disabled
+    semverSuggestions: false
+    tags:
+      semverRange:
+        - ">=4.0.0 <4.1.0"
+```
+
+An entry that pins the exact tag with `tags.allow` needs no `semverSuggestions`: the semver task only covers entries with `semverRange`.
+
+Before this setting existed, the whitelist was kept in the database. suppline no longer reads it. At startup it logs a warning listing database entries that no sync entry covers with `allowUnused`; add the key to those entries.
 
 ### Ignoring Sync Entries
 

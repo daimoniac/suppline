@@ -2,16 +2,19 @@ package api
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/daimoniac/suppline/internal/config"
+	"github.com/daimoniac/suppline/internal/configedit"
 	"github.com/daimoniac/suppline/internal/observability"
+	"github.com/daimoniac/suppline/internal/policy/catalog"
 	"github.com/daimoniac/suppline/internal/queue"
 	"github.com/daimoniac/suppline/internal/statestore"
 	"github.com/daimoniac/suppline/internal/types"
@@ -1031,80 +1034,117 @@ func TestHandleGetVEXExpiryTasks_EmptyWhenNoExpiringEntries(t *testing.T) {
 	}
 }
 
-type mockRuntimeUnusedWhitelistStore struct {
-	mockStateStore
-	whitelist map[string]struct{}
-}
-
-func (m *mockRuntimeUnusedWhitelistStore) ListRuntimeUnusedRepositoryWhitelist(ctx context.Context) ([]statestore.RuntimeUnusedRepositoryWhitelistEntry, error) {
-	_ = ctx
-	entries := make([]statestore.RuntimeUnusedRepositoryWhitelistEntry, 0, len(m.whitelist))
-	for repository := range m.whitelist {
-		entries = append(entries, statestore.RuntimeUnusedRepositoryWhitelistEntry{Repository: repository})
-	}
-	return entries, nil
-}
-
-func (m *mockRuntimeUnusedWhitelistStore) AddRuntimeUnusedRepositoryWhitelist(ctx context.Context, repository string) error {
-	_ = ctx
-	m.whitelist[strings.TrimSpace(repository)] = struct{}{}
-	return nil
-}
-
-func (m *mockRuntimeUnusedWhitelistStore) RemoveRuntimeUnusedRepositoryWhitelist(ctx context.Context, repository string) error {
-	_ = ctx
-	delete(m.whitelist, strings.TrimSpace(repository))
-	return nil
-}
-
 func TestHandleRuntimeUnusedWhitelist_GetPostDeleteFlow(t *testing.T) {
-	store := &mockRuntimeUnusedWhitelistStore{whitelist: map[string]struct{}{}}
-	server := tasksTestServer(t, store, mockRegsyncConfig())
+	dir := t.TempDir()
+	path := filepath.Join(dir, "suppline.yml")
+	original := "version: 1\nsync:\n  - source: docker.io/legacy\n    target: registry.example.com/legacy/app\n    type: repository\n"
+	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	regsync := &config.RegsyncConfig{
+		Version: 1,
+		Sync: []config.SyncEntry{{
+			Source: "docker.io/legacy",
+			Target: "registry.example.com/legacy/app",
+			Type:   "repository",
+		}},
+	}
+	server := tasksTestServer(t, &mockStateStore{}, regsync)
+	server.SetConfigEditor(configedit.New(
+		configedit.Target{LocalPath: path, Retention: 10},
+		server.policyCatalog.(*catalog.ConfigCatalog), nil, observability.NewLogger("error"),
+	))
 
-	addReq := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/runtime-unused-whitelist", bytes.NewBufferString(`{"repository":"registry.example.com/legacy/app"}`))
-	addW := httptest.NewRecorder()
-	server.router.ServeHTTP(addW, addReq)
-	if addW.Code != http.StatusOK {
-		t.Fatalf("expected 200 from POST, got %d: %s", addW.Code, addW.Body.String())
+	send := func(method string) *httptest.ResponseRecorder {
+		t.Helper()
+		var body *bytes.Buffer
+		if method == http.MethodGet {
+			body = &bytes.Buffer{}
+		} else {
+			body = bytes.NewBufferString(`{"repository":"registry.example.com/legacy/app"}`)
+		}
+		req := httptest.NewRequest(method, "/api/v1/tasks/runtime-unused-whitelist", body)
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", method, rec.Code, rec.Body.String())
+		}
+		return rec
+	}
+	list := func() []string {
+		t.Helper()
+		var resp RuntimeUnusedWhitelistResponse
+		if err := json.NewDecoder(send(http.MethodGet).Body).Decode(&resp); err != nil {
+			t.Fatal(err)
+		}
+		return resp.Repositories
 	}
 
-	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/tasks/runtime-unused-whitelist", nil)
-	getW := httptest.NewRecorder()
-	server.router.ServeHTTP(getW, getReq)
-	if getW.Code != http.StatusOK {
-		t.Fatalf("expected 200 from GET, got %d: %s", getW.Code, getW.Body.String())
+	if got := list(); len(got) != 0 {
+		t.Fatalf("expected empty whitelist, got %v", got)
 	}
 
-	var getResp RuntimeUnusedWhitelistResponse
-	if err := json.NewDecoder(getW.Body).Decode(&getResp); err != nil {
-		t.Fatalf("decode GET response: %v", err)
+	var added ConfigEditResult
+	if err := json.NewDecoder(send(http.MethodPost).Body).Decode(&added); err != nil {
+		t.Fatal(err)
 	}
-	if len(getResp.Repositories) != 1 || getResp.Repositories[0] != "registry.example.com/legacy/app" {
-		t.Fatalf("expected repository in whitelist, got %v", getResp.Repositories)
+	if added.Updated != 1 || added.Mode != "local" {
+		t.Fatalf("POST result = %+v", added)
+	}
+	written, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(written), "    target: registry.example.com/legacy/app\n    allowUnused: true\n") {
+		t.Fatalf("allowUnused not written:\n%s", written)
+	}
+	if got := list(); len(got) != 1 || got[0] != "registry.example.com/legacy/app" {
+		t.Fatalf("expected repository in whitelist, got %v", got)
 	}
 
-	deleteReq := httptest.NewRequest(http.MethodDelete, "/api/v1/tasks/runtime-unused-whitelist", bytes.NewBufferString(`{"repository":"registry.example.com/legacy/app"}`))
-	deleteW := httptest.NewRecorder()
-	server.router.ServeHTTP(deleteW, deleteReq)
-	if deleteW.Code != http.StatusOK {
-		t.Fatalf("expected 200 from DELETE, got %d: %s", deleteW.Code, deleteW.Body.String())
+	send(http.MethodDelete)
+	written, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	getAfterDeleteReq := httptest.NewRequest(http.MethodGet, "/api/v1/tasks/runtime-unused-whitelist", nil)
-	getAfterDeleteW := httptest.NewRecorder()
-	server.router.ServeHTTP(getAfterDeleteW, getAfterDeleteReq)
-
-	var getAfterDeleteResp RuntimeUnusedWhitelistResponse
-	if err := json.NewDecoder(getAfterDeleteW.Body).Decode(&getAfterDeleteResp); err != nil {
-		t.Fatalf("decode GET response after delete: %v", err)
+	if string(written) != original {
+		t.Fatalf("allowUnused not removed:\n%s", written)
 	}
-	if len(getAfterDeleteResp.Repositories) != 0 {
-		t.Fatalf("expected empty whitelist after delete, got %v", getAfterDeleteResp.Repositories)
+	if got := list(); len(got) != 0 {
+		t.Fatalf("expected empty whitelist after delete, got %v", got)
+	}
+}
+
+func TestHandleGetSemverUpdateTasks_SkipsEntriesWithoutSuggestions(t *testing.T) {
+	regsync := regsyncWithSemver("docker.io/nginx", "registry.example.com/nginx", []string{">=1.20.0 <1.26.0"})
+	disabled := false
+	regsync.Sync[0].SemverSuggestions = &disabled
+	store := &mockClusterInventoryStore{
+		mockStateStore: &mockStateStore{},
+		summaries:      []statestore.ClusterSummary{{Name: "prod"}},
+		clusterImages: []statestore.ClusterImageSummary{
+			{Namespace: "default", ImageRef: "registry.example.com/nginx", Tag: "1.27.2"},
+		},
+	}
+	server := tasksTestServer(t, store, regsync)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/tasks/semver-updates", nil)
+	w := httptest.NewRecorder()
+	server.router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp SemverUpdateTasksResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(resp.Entries) != 0 {
+		t.Fatalf("expected no entries, got %+v", resp.Entries)
 	}
 }
 
 func TestHandleRuntimeUnusedWhitelist_RejectsWritesInReadOnlyMode(t *testing.T) {
-	store := &mockRuntimeUnusedWhitelistStore{whitelist: map[string]struct{}{}}
+	store := &mockStateStore{}
 	cfg := &config.APIConfig{Port: 8080, APIKey: "", ReadOnly: true}
 	server := NewAPIServer(cfg, mockAttestationConfig(), store, queue.NewInMemoryQueue(100), mockRegsyncConfig(), observability.NewLogger("error"))
 

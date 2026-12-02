@@ -383,40 +383,29 @@ function RuntimeUnusedRepositoryTask({
     );
   }, [loadWhitelist, toast]);
 
-  const onWhitelist = useCallback(async (repository: string) => {
+  // Whitelisting sets allowUnused on the repository's sync entries in suppline.yml.
+  const setAllowUnused = useCallback(async (repository: string, allow: boolean) => {
     const trimmed = repository.trim();
     if (!trimmed) {
       return;
     }
 
-    setBusyKey(`add:${trimmed}`);
+    setBusyKey(trimmed);
     try {
-      await apiClient.addRuntimeUnusedWhitelist(trimmed);
+      const result = allow
+        ? await apiClient.addRuntimeUnusedWhitelist(trimmed)
+        : await apiClient.removeRuntimeUnusedWhitelist(trimmed);
       setWhitelist(prev => {
-        if (prev.includes(trimmed)) {
-          return prev;
-        }
-        return [...prev, trimmed].sort((a, b) => a.localeCompare(b));
+        const rest = prev.filter(r => r !== trimmed);
+        return allow ? [...rest, trimmed].sort((a, b) => a.localeCompare(b)) : rest;
       });
+      toast(configEditMessage(result, result.updated === 1 ? 'sync entry' : 'sync entries'), 'success');
+    } catch (e: unknown) {
+      toast(e instanceof Error ? e.message : 'Failed to update the whitelist', 'error');
     } finally {
       setBusyKey(null);
     }
-  }, [apiClient]);
-
-  const onRemoveWhitelist = useCallback(async (repository: string) => {
-    const trimmed = repository.trim();
-    if (!trimmed) {
-      return;
-    }
-
-    setBusyKey(`remove:${trimmed}`);
-    try {
-      await apiClient.removeRuntimeUnusedWhitelist(trimmed);
-      setWhitelist(prev => prev.filter(r => r !== trimmed));
-    } finally {
-      setBusyKey(null);
-    }
-  }, [apiClient]);
+  }, [apiClient, toast]);
 
   const handleRescan = async (name: string) => {
     setConfirmRescan('');
@@ -483,9 +472,9 @@ function RuntimeUnusedRepositoryTask({
               </span>
             </div>
           )}
-          {removable.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <ConfigEditNote status={edits} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <ConfigEditNote status={edits} />
+            {removable.length > 0 && (
               <button
                 type="button"
                 disabled={!edits?.available || removing}
@@ -494,8 +483,8 @@ function RuntimeUnusedRepositoryTask({
               >
                 {removing ? 'Removing…' : `Remove ${removable.length} unused ${removable.length === 1 ? 'repository' : 'repositories'}`}
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
 
@@ -553,17 +542,9 @@ function RuntimeUnusedRepositoryTask({
                       <RefreshCw className="w-3 h-3" /> Rescan
                     </button>
                     <button
-                      onClick={() => {
-                        const action = isWhitelisted ? onRemoveWhitelist : onWhitelist;
-                        const successMessage = isWhitelisted
-                          ? `Removed ${entry.Name} from whitelist`
-                          : `Whitelisted ${entry.Name}`;
-
-                        action(entry.Name)
-                          .then(() => toast(successMessage, 'success'))
-                          .catch(() => undefined);
-                      }}
-                      disabled={busyKey === `add:${entry.Name}` || busyKey === `remove:${entry.Name}`}
+                      onClick={() => void setAllowUnused(entry.Name, !isWhitelisted)}
+                      disabled={!edits?.available || busyKey === entry.Name}
+                      title={isWhitelisted ? 'Remove allowUnused from the sync entry in suppline.yml' : 'Set allowUnused: true on the sync entry in suppline.yml'}
                       className="px-2.5 py-1 text-xs rounded-lg border border-border text-text-secondary hover:bg-bg-tertiary disabled:opacity-40 transition-colors"
                     >
                       {isWhitelisted ? 'Remove from whitelist' : 'Whitelist'}
