@@ -27,7 +27,7 @@ func mirrorFromRequest(r *http.Request) (mirror string, explicit bool) {
 // @Tags Integration
 // @Produce plain
 // @Param name path string true "Cluster name"
-// @Param mirror query string false "Mirror registry with path prefix, as in a sync target. Defaults to SUPPLINE_REGISTRY_URL; without either, entries use the {{ env \"SUPPLINE_REGISTRY_URL\" }} template."
+// @Param mirror query string false "Mirror registry with path prefix, as in a sync target. Defaults to SUPPLINE_REGISTRY_URL; without either, entries use an env template that reads SUPPLINE_REGISTRY_URL."
 // @Param exclude query string false "Comma-separated registries to leave out, for images you build yourself"
 // @Success 200 {string} string "YAML snippet"
 // @Failure 400 {object} map[string]string "Invalid cluster name"
