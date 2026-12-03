@@ -356,6 +356,33 @@ func TestDecisionChangesLeavesOutRemovedRepositories(t *testing.T) {
 	}
 }
 
+// A release from the Mirror page queues the released digest itself. When the
+// config edit also requeued the repository, every current image of it landed
+// in the queue ahead of the digest the operator was waiting for.
+func TestDecisionChangesIgnoresCooldownReleases(t *testing.T) {
+	prev := &config.RegsyncConfig{
+		Defaults: config.Defaults{Cooldown: "7d"},
+		Sync:     []config.SyncEntry{{Source: "docker.io/nginx", Target: "registry.example/nginx", Type: "repository"}},
+	}
+	next := &config.RegsyncConfig{
+		Defaults: config.Defaults{Cooldown: "7d"},
+		Sync: []config.SyncEntry{{
+			Source: "docker.io/nginx", Target: "registry.example/nginx", Type: "repository",
+			CooldownReleases: []config.CooldownRelease{{Digest: "sha256:held", Reason: "CVE hotfix"}},
+		}},
+	}
+	if got := DecisionChanges(prev, next); len(got) != 0 {
+		t.Fatalf("DecisionChanges = %v, want none for a release", got)
+	}
+
+	// A release edited into the file names no digest the reload can tell
+	// apart, so the reload still rescans the repository.
+	cat := NewConfigCatalog(prev)
+	if got := cat.Replace(next); len(got) != 1 || got[0] != "registry.example/nginx" {
+		t.Fatalf("Replace = %v, want the released repository", got)
+	}
+}
+
 func TestConfigCatalogImplicitDefaultPolicy(t *testing.T) {
 	cfg := &config.RegsyncConfig{
 		Sync: []config.SyncEntry{

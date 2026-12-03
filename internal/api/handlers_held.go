@@ -10,6 +10,7 @@ import (
 
 	"github.com/daimoniac/suppline/internal/config"
 	"github.com/daimoniac/suppline/internal/policy/catalog"
+	"github.com/daimoniac/suppline/internal/scanenqueue"
 	"github.com/daimoniac/suppline/internal/statestore"
 	"github.com/daimoniac/suppline/internal/triage/yamledit"
 )
@@ -136,20 +137,40 @@ func (s *APIServer) handleReleaseCooldown(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// rescanReleased asks the runway to rescan a released digest now. The config
-// edit only requeues a repository's current images, and a Held digest is not
-// one of them. A failure is logged: the next mirror pass rescans it as well.
+// rescanReleased queues the rescan of a released digest at urgent priority.
+// The config edit does not requeue the repository for a release, so this is
+// the only rescan it gets until the next mirror pass. A digest the runway
+// holds is rescanned by the runway, under its held tag. Any other digest,
+// such as a pending scan without the in-process mirror, is rescanned under
+// the tag of its last scan. A failure is logged: the next mirror pass or
+// rescan picks the digest up as well.
 func (s *APIServer) rescanReleased(ctx context.Context, repository, digest string) {
-	if s.heldDigests == nil {
+	if s.heldDigests != nil {
+		held, err := s.heldDigests.Release(ctx, repository, digest)
+		if err != nil {
+			s.logger.Warn("cannot queue rescan of released digest; next mirror pass rescans it",
+				"repository", repository, "digest", digest, "error", err.Error())
+			return
+		}
+		if held {
+			return
+		}
+	}
+	if s.scanEnqueuer == nil {
 		return
 	}
-	held, err := s.heldDigests.Release(ctx, repository, digest)
+	last, err := s.stateStore.GetLastRepositoryScanSummary(ctx, repository, digest)
 	if err != nil {
-		s.logger.Warn("cannot queue rescan of released digest; next mirror pass rescans it",
-			"repository", repository, "digest", digest, "error", err.Error())
+		if errors.Is(err, statestore.ErrScanNotFound) {
+			s.logger.Info("released digest is neither held nor scanned", "repository", repository, "digest", digest)
+			return
+		}
+		s.logger.Warn("cannot queue rescan of released digest", "repository", repository, "digest", digest, "error", err.Error())
 		return
 	}
-	if !held {
-		s.logger.Info("released digest is not held", "repository", repository, "digest", digest)
+	if _, err := s.scanEnqueuer.EnqueueRelease(ctx, scanenqueue.Image{Repository: repository, Digest: digest, Tag: last.Tag}); err != nil {
+		s.logger.Warn("cannot queue rescan of released digest", "repository", repository, "digest", digest, "error", err.Error())
+		return
 	}
+	s.logger.Info("queued rescan of released digest", "repository", repository, "digest", digest, "tag", last.Tag)
 }

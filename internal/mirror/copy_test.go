@@ -279,7 +279,7 @@ func (s *scanState) EnqueueDiscovery(_ context.Context, image scanenqueue.Image,
 	return &queue.ScanTask{}, nil
 }
 
-func (s *scanState) EnqueueUrgentRescan(ctx context.Context, image scanenqueue.Image) (*queue.ScanTask, error) {
+func (s *scanState) EnqueueRelease(ctx context.Context, image scanenqueue.Image) (*queue.ScanTask, error) {
 	return s.EnqueueDiscovery(ctx, image, scanenqueue.DiscoveryRescan)
 }
 
