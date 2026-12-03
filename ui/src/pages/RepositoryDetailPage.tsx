@@ -2,11 +2,11 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
-import { formatRelativeTime, cooldownDaysLeft, formatHeld, compareTagNames } from '../lib/utils';
+import { formatRelativeTime, cooldownDaysLeft, formatHeld, compareTagNames, isReleasableHeld } from '../lib/utils';
 import { useImageUsageFilter } from '../lib/imageUsageFilter';
-import { LoadingState, ErrorState, StatusBadge, VulnCounts, SortHeader, Pagination, ConfirmModal, RuntimeUsageBadge, PageFiltersBar, FilterActionButton, PolicyStatusSelect, PolicyDescriptionText, RepoName, FullRefWithCopy } from '../components/ui';
+import { LoadingState, ErrorState, StatusBadge, VulnCounts, SortHeader, Pagination, ConfirmModal, RuntimeUsageBadge, PageFiltersBar, FilterActionButton, PolicyStatusSelect, PolicyDescriptionText, RepoName, FullRefWithCopy, ReleaseHeldModal } from '../components/ui';
 import type { RepositoryTag } from '../lib/api';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { ArrowLeft, LockOpen, RefreshCw } from 'lucide-react';
 import { useSortablePaginationState } from '../lib/useSortablePaginationState';
 import { usePageSizePreference } from '../lib/pageSizePreference';
 import { scheduleEffectLoad } from '../lib/scheduleEffectLoad';
@@ -29,6 +29,7 @@ export default function RepositoryDetailPage() {
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [policyFilter, setPolicyFilter] = useState('all');
   const [confirmRescan, setConfirmRescan] = useState<{ type: 'repo' | 'tag'; name: string } | null>(null);
+  const [releasingAll, setReleasingAll] = useState(false);
 
   const policyFilteredTags = useMemo(() => {
     if (policyFilter === 'all') return allTags;
@@ -115,6 +116,26 @@ export default function RepositoryDetailPage() {
 
   useEffect(() => { scheduleEffectLoad(load); }, [load]);
 
+  // Distinct digests held in their cooldown. A tag search narrows this list,
+  // but the release itself covers every held digest of the repository.
+  const heldDigestCount = useMemo(() => new Set(
+    allTags
+      .filter(tag => tag.Digest && isReleasableHeld(tag.PolicyStatus, tag.ReleaseAgeSeconds, tag.MinimumReleaseAgeSeconds, tag.LastScanTime))
+      .map(tag => tag.Digest),
+  ).size, [allTags]);
+
+  const releaseAllHeld = async (reason: string) => {
+    try {
+      const result = await apiClient.releaseAllHeld(decodedName, reason);
+      const what = `Released ${result.updated} held digest${result.updated === 1 ? '' : 's'}`;
+      toast(result.commit ? `${what}; committed ${result.commit.slice(0, 7)}. Tags move after a passing scan.` : `${what}. Tags move after a passing scan.`, 'success');
+      await load();
+    } catch (e: unknown) {
+      toast(e instanceof Error ? e.message : 'Failed to release held digests', 'error');
+      throw e;
+    }
+  };
+
   const handleSort = (col: string) => {
     toggleSort(col);
   };
@@ -152,6 +173,11 @@ export default function RepositoryDetailPage() {
             className="mt-1"
           />
         </div>
+        {heldDigestCount > 0 && (
+          <button onClick={() => setReleasingAll(true)} title="Skip the rest of the cooldown of every held digest. Tags move after a passing scan." className="px-4 py-2 text-sm rounded-lg border border-info/30 text-info hover:bg-info-bg flex items-center gap-2 transition-colors">
+            <LockOpen className="w-4 h-4" /> Release All Held ({heldDigestCount})
+          </button>
+        )}
         <button onClick={() => setConfirmRescan({ type: 'repo', name: decodedName })} className="px-4 py-2 text-sm rounded-lg border border-warning/30 text-warning hover:bg-warning-bg flex items-center gap-2 transition-colors">
           <RefreshCw className="w-4 h-4" /> Rescan All
         </button>
@@ -237,6 +263,15 @@ export default function RepositoryDetailPage() {
           itemLabel="tags"
         />
       </div>
+
+      <ReleaseHeldModal
+        open={releasingAll}
+        title="Release all held"
+        message={`Skip the rest of the cooldown of every held digest in ${decodedName}. Each release is recorded in suppline.yml. A tag still moves only after a passing scan and attestation.`}
+        confirmLabel="Release all"
+        onRelease={releaseAllHeld}
+        onClose={() => setReleasingAll(false)}
+      />
 
       <ConfirmModal
         open={!!confirmRescan}
