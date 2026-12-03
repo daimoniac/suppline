@@ -1,10 +1,14 @@
 package configreload
 
 import (
+	"context"
 	"crypto/sha256"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/daimoniac/suppline/internal/config"
 )
 
 const baseConfig = `version: 1
@@ -67,5 +71,38 @@ func TestReadChangeAppliesANewFileAndKeepsTheLastGoodParse(t *testing.T) {
 	}
 	if next == sum {
 		t.Fatal("fixed file kept the rejected hash")
+	}
+}
+
+// A standby is elected after the file changed. Run must apply that change on
+// its first check instead of taking the current file as already loaded.
+func TestRunAppliesChangesMadeBeforeItStarted(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "suppline.yml")
+	if err := os.WriteFile(path, []byte(baseConfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Fingerprint(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(withStatement), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	applied := make(chan *config.RegsyncConfig, 1)
+	go Run(ctx, nil, path, time.Millisecond, loaded, func(cfg *config.RegsyncConfig) {
+		applied <- cfg
+		cancel()
+	})
+	select {
+	case cfg := <-applied:
+		if len(cfg.Sync) != 1 || len(cfg.Sync[0].VEX) != 1 {
+			t.Fatalf("applied config = %+v", cfg)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("change made before Run started was not applied")
 	}
 }

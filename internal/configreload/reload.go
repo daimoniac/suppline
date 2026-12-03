@@ -17,23 +17,30 @@ import (
 // Interval is how often the mounted config file is checked.
 const Interval = 15 * time.Second
 
-// Run checks path until ctx is done. The first contents are the config already
-// loaded at startup and are not applied. A later change that parses replaces
-// the running catalog through apply. A file that no longer parses is left
-// unused and tried again on the next check.
-func Run(ctx context.Context, logger *slog.Logger, path string, interval time.Duration, apply func(*config.RegsyncConfig)) {
+// Fingerprint returns the hash Run compares the file against. Take it before
+// parsing the startup config: if the file changes in between, the first check
+// only applies the same contents again.
+func Fingerprint(path string) ([32]byte, error) {
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(body), nil
+}
+
+// Run checks path until ctx is done. loaded is the Fingerprint of the file the
+// running config was parsed from. Contents that differ from it, including
+// changes made before Run starts (a standby is elected later), replace the
+// running catalog through apply. A file that no longer parses is left unused
+// and tried again on the next check.
+func Run(ctx context.Context, logger *slog.Logger, path string, interval time.Duration, loaded [32]byte, apply func(*config.RegsyncConfig)) {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	if interval <= 0 {
 		interval = Interval
 	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		logger.Error("config reload cannot read the config file", "path", path, "error", err)
-		return
-	}
-	sum := sha256.Sum256(body)
+	sum := loaded
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
