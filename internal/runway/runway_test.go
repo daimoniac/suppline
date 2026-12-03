@@ -64,7 +64,7 @@ func (f *fakeRegistry) EnqueueDiscovery(_ context.Context, image scanenqueue.Ima
 	return &queue.ScanTask{}, nil
 }
 
-func (f *fakeRegistry) EnqueueUrgentRescan(ctx context.Context, image scanenqueue.Image) (*queue.ScanTask, error) {
+func (f *fakeRegistry) EnqueueRelease(ctx context.Context, image scanenqueue.Image) (*queue.ScanTask, error) {
 	f.urgent = append(f.urgent, image)
 	return f.EnqueueDiscovery(ctx, image, scanenqueue.DiscoveryRescan)
 }

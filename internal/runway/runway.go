@@ -71,7 +71,7 @@ type Holds interface {
 // Scheduler submits the Scan request that attests a held digest.
 type Scheduler interface {
 	EnqueueDiscovery(ctx context.Context, image scanenqueue.Image, kind scanenqueue.DiscoveryKind) (*queue.ScanTask, error)
-	EnqueueUrgentRescan(ctx context.Context, image scanenqueue.Image) (*queue.ScanTask, error)
+	EnqueueRelease(ctx context.Context, image scanenqueue.Image) (*queue.ScanTask, error)
 }
 
 // Config wires a Runway. Store, Tagger and Scheduler are required; Holds is
@@ -256,7 +256,7 @@ func (r *Runway) FirstSeen(ctx context.Context, repository, digest string) (*tim
 
 // Release requests an urgent rescan of a Held digest a Cooldown release
 // names, so its tag moves as soon as the scan attests it instead of on the
-// next mirror pass. It reports whether the runway holds the digest.
+// next mirror pass. The rescan runs ahead of discovery and other rescans. It reports whether the runway holds the digest.
 func (r *Runway) Release(ctx context.Context, repository, digest string) (bool, error) {
 	if err := r.load(ctx, repository); err != nil {
 		return false, err
@@ -265,7 +265,7 @@ func (r *Runway) Release(ctx context.Context, repository, digest string) (bool, 
 	if len(tags) == 0 {
 		return false, nil
 	}
-	if _, err := r.cfg.Scheduler.EnqueueUrgentRescan(ctx, scanenqueue.Image{
+	if _, err := r.cfg.Scheduler.EnqueueRelease(ctx, scanenqueue.Image{
 		Repository: repository,
 		Tag:        tags[0],
 		Digest:     digest,

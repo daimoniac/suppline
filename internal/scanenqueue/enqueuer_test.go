@@ -132,6 +132,14 @@ func TestEnqueueScanMetadata(t *testing.T) {
 			wantRescan:   true,
 			wantPriority: queue.PriorityHigh,
 		},
+		{
+			name: "cooldown release",
+			enqueue: func(e *Enqueuer) (*queue.ScanTask, error) {
+				return e.EnqueueRelease(context.Background(), testImage())
+			},
+			wantRescan:   true,
+			wantPriority: queue.PriorityUrgent,
+		},
 	}
 
 	for _, tt := range tests {

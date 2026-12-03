@@ -102,17 +102,19 @@ func (c *ConfigCatalog) decisionFingerprintsLocked() map[string]string {
 	if c == nil {
 		return map[string]string{}
 	}
-	return decisionFingerprints(c.config)
+	return decisionFingerprints(c.config, true)
 }
 
-func decisionFingerprints(cfg *config.RegsyncConfig) map[string]string {
+// decisionFingerprints fingerprints each repository's decision. withReleases
+// adds its Cooldown releases.
+func decisionFingerprints(cfg *config.RegsyncConfig, withReleases bool) map[string]string {
 	out := map[string]string{}
 	if cfg == nil {
 		return out
 	}
 	for _, repository := range cfg.GetTargetRepositories() {
 		policy, evidence := effectiveIn(cfg, repository)
-		out[repository] = fingerprintDecision(policy, evidence) + fingerprintCooldown(cfg, repository)
+		out[repository] = fingerprintDecision(policy, evidence) + fingerprintCooldown(cfg, repository, withReleases)
 	}
 	return out
 }
@@ -121,8 +123,12 @@ func decisionFingerprints(cfg *config.RegsyncConfig) map[string]string {
 // differs from prev, including added ones. Removed repositories are left out:
 // callers rescan the result, and rescanning a removed repository only fills
 // the queue and recreates state its removal just cleaned up.
+//
+// A Cooldown release alone is not a change here: the Config edit that adds
+// one queues the released digest itself, ahead of everything else. Requeuing
+// the repository's current images would only put them in front of it.
 func DecisionChanges(prev, next *config.RegsyncConfig) []string {
-	return changedRepositories(decisionFingerprints(prev), decisionFingerprints(next))
+	return changedRepositories(decisionFingerprints(prev, false), decisionFingerprints(next, false))
 }
 
 func fingerprintDecision(policy *config.PolicyConfig, evidence Evidence) string {
@@ -142,12 +148,16 @@ func fingerprintDecision(policy *config.PolicyConfig, evidence Evidence) string 
 }
 
 // fingerprintCooldown covers what decides whether a scan stays pending: the
-// repository's cooldown and its Cooldown releases. A release is a Config edit
-// whose rescan moves the released digest's tag.
-func fingerprintCooldown(cfg *config.RegsyncConfig, repository string) string {
+// repository's cooldown and, withReleases, its Cooldown releases. A release
+// edited into the file directly is picked up by a reload, which cannot tell
+// which digest it names, so the reload rescans the repository.
+func fingerprintCooldown(cfg *config.RegsyncConfig, repository string, withReleases bool) string {
 	var b strings.Builder
 	cooldown, err := cfg.GetCooldown(repository)
 	fmt.Fprintf(&b, "cooldown=%s err=%v\n", cooldown, err)
+	if !withReleases {
+		return b.String()
+	}
 	_ = cfg.ForEachActive(func(i int) error {
 		sync := cfg.Sync[i]
 		if targetRepository(sync) != repository {

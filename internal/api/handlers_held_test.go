@@ -16,6 +16,7 @@ import (
 	"github.com/daimoniac/suppline/internal/configedit"
 	"github.com/daimoniac/suppline/internal/observability"
 	"github.com/daimoniac/suppline/internal/policy/catalog"
+	"github.com/daimoniac/suppline/internal/queue"
 	"github.com/daimoniac/suppline/internal/runway"
 )
 
@@ -91,10 +92,12 @@ sync:
 	if !server.runningConfig().CooldownReleased("registry.example.com/nginx", "sha256:held") {
 		t.Error("running configuration has no release")
 	}
-	// The held digest is not among the repository's current images, so the
-	// config edit's requeue misses it; the runway rescans it.
+	// The runway rescans a held digest; the handler queues nothing itself.
 	if len(held.released) != 1 || held.released[0] != "registry.example.com/nginx@sha256:held" {
 		t.Errorf("runway releases = %v", held.released)
+	}
+	if depth, _ := server.taskQueue.GetQueueDepth(context.Background()); depth != 0 {
+		t.Errorf("queue depth = %d, want 0: the runway queues a held digest", depth)
 	}
 	written, err := os.ReadFile(path)
 	if err != nil {
@@ -102,5 +105,51 @@ sync:
 	}
 	if !strings.Contains(string(written), "cooldown-release:") || !strings.Contains(string(written), "reason: CVE hotfix") {
 		t.Errorf("file not updated:\n%s", written)
+	}
+}
+
+// Without the in-process mirror there is no runway to hold the digest, and the
+// config edit no longer requeues the repository for a release, so the handler
+// queues the released digest itself, on the workers reserved for urgent tasks.
+func TestCooldownReleaseWithoutRunwayQueuesUrgentRescan(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "suppline.yml")
+	if err := os.WriteFile(path, []byte(`version: 1
+defaults:
+  cooldown: 7d
+sync:
+  - source: docker.io/nginx
+    target: registry.example.com/nginx
+    type: repository
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	regsync := &config.RegsyncConfig{
+		Version:  1,
+		Defaults: config.Defaults{Cooldown: "7d"},
+		Sync:     []config.SyncEntry{{Source: "docker.io/nginx", Target: "registry.example.com/nginx", Type: "repository"}},
+	}
+	taskQueue := queue.NewInMemoryQueue(10)
+	server := NewAPIServer(&config.APIConfig{Port: 8080}, mockAttestationConfig(), &mockStateStore{}, taskQueue, regsync, observability.NewLogger("error"))
+	server.SetConfigEditor(configedit.New(
+		configedit.Target{LocalPath: path, Retention: 10},
+		server.policyCatalog.(*catalog.ConfigCatalog), nil, observability.NewLogger("error"),
+	))
+
+	rec := httptest.NewRecorder()
+	server.router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/mirror/held/release",
+		bytes.NewBufferString(`{"repository":"registry.example.com/nginx","digest":"sha256:pending","reason":"CVE hotfix"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("release: %d %s", rec.Code, rec.Body.String())
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	task, err := taskQueue.DequeueUrgent(ctx)
+	if err != nil {
+		t.Fatalf("no urgent task queued: %v", err)
+	}
+	if task.Repository != "registry.example.com/nginx" || task.Digest != "sha256:pending" || task.Tag != "latest" || !task.IsRescan {
+		t.Errorf("task = %+v", task)
 	}
 }

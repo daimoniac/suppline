@@ -76,6 +76,13 @@ func (e *Enqueuer) EnqueueUrgentRescan(ctx context.Context, image Image) (*queue
 	return e.enqueue(ctx, image, true, false, queue.PriorityHigh)
 }
 
+// EnqueueRelease submits the rescan of a digest an operator released from its
+// cooldown. A cluster is waiting for its tag, so it runs at urgent priority,
+// on the workers reserved for urgent tasks, ahead of discovery and rescans.
+func (e *Enqueuer) EnqueueRelease(ctx context.Context, image Image) (*queue.ScanTask, error) {
+	return e.enqueue(ctx, image, true, false, queue.PriorityUrgent)
+}
+
 // EnqueueScanRequest submits a scan a caller is waiting on, such as a CI job
 // that requested it right after pushing the image. It runs before discovery
 // and rescans.
