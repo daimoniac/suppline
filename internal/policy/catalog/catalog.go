@@ -12,6 +12,8 @@ import (
 type Evidence struct {
 	VEXStatements []types.VEXStatement
 	UseVEXRepo    bool
+	// UseVEXOCI applies OpenVEX attestations attached to the scanned image.
+	UseVEXOCI bool
 }
 
 // PolicyListing preserves the distinction between configured policy overrides

@@ -58,6 +58,9 @@ const (
 	VEXSourceManual = "vex"
 	// VEXSourceAuto marks a statement from vex-auto (Triage-owned).
 	VEXSourceAuto = "vex-auto"
+	// VEXSourceImage marks a statement read from the OpenVEX attestation
+	// attached to the scanned image (vex-oci). It is never in suppline.yml.
+	VEXSourceImage = "image"
 )
 
 // validVEXJustifications is the set of valid VEX justifications.
@@ -178,6 +181,9 @@ type AppliedVEXStatement struct {
 	Detail        string           `json:"Detail,omitempty"`
 	AppliedAt     int64            `json:"AppliedAt"` // Unix timestamp in seconds
 	ExpiresAt     *int64           `json:"ExpiresAt"` // Unix timestamp in seconds, nil means no expiry
+	// Source is "image" for a statement from the image's own VEX attestation.
+	// Empty for statements from suppline.yml, including every older record.
+	Source string `json:"Source,omitempty"`
 }
 
 // VEXInfo extends AppliedVEXStatement with repository context for queries.
@@ -234,8 +240,18 @@ func FilterAppliedVEXStatements(
 				Detail:        stmt.Detail,
 				AppliedAt:     appliedAt,
 				ExpiresAt:     stmt.ExpiresAt,
+				Source:        AppliedVEXSource(stmt.Source),
 			})
 		}
 	}
 	return filtered
+}
+
+// AppliedVEXSource keeps the image source on applied statements. Config sources
+// stay unrecorded, as they always were: the catalog knows them.
+func AppliedVEXSource(source string) string {
+	if source == VEXSourceImage {
+		return source
+	}
+	return ""
 }

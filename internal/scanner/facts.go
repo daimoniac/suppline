@@ -188,3 +188,49 @@ func parseAttackVector(vector string) string {
 	}
 	return ""
 }
+
+// trivyOCIVEXSource prefixes the Source Trivy reports for a finding suppressed
+// by the OpenVEX attestation attached to the image (--vex oci).
+const trivyOCIVEXSource = "VEX attestation in OCI registry"
+
+// imageVEXFromTrivy returns the statements of the image's own VEX attestation
+// that suppressed findings, one per vulnerability ID. Findings suppressed by
+// other sources (VEX Hub, ignore files) are left out: Trivy drops those the
+// same way, and suppline has never recorded them.
+func imageVEXFromTrivy(response trivyScanResponse) []types.VEXStatement {
+	var statements []types.VEXStatement
+	seen := make(map[string]struct{})
+	for _, result := range response.Results {
+		for _, modified := range result.ModifiedFindings {
+			id := strings.TrimSpace(modified.Finding.VulnerabilityID)
+			if modified.Type != "vulnerability" || id == "" || !strings.HasPrefix(modified.Source, trivyOCIVEXSource) {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			statements = append(statements, types.VEXStatement{
+				ID:     id,
+				State:  stateFromOpenVEX(modified.Status),
+				Detail: strings.TrimSpace(modified.Statement),
+				Source: types.VEXSourceImage,
+			})
+		}
+	}
+	return statements
+}
+
+// stateFromOpenVEX maps an OpenVEX status to suppline's CycloneDX state.
+func stateFromOpenVEX(status string) types.VEXAnalysisState {
+	switch strings.TrimSpace(status) {
+	case "fixed":
+		return types.VEXStateResolved
+	case "under_investigation":
+		return types.VEXStateInTriage
+	case "affected":
+		return types.VEXStateAffected
+	default:
+		return types.VEXStateNotAffected
+	}
+}

@@ -105,7 +105,7 @@ func (m *mockScanner) GenerateSBOM(ctx context.Context, imageRef string) (*scann
 	}, nil
 }
 
-func (m *mockScanner) ScanVulnerabilities(ctx context.Context, imageRef string, useVEXRepo bool) (*scanner.ScanResult, error) {
+func (m *mockScanner) ScanVulnerabilities(ctx context.Context, imageRef string, vex scanner.VEXSources) (*scanner.ScanResult, error) {
 	if m.vulnError != nil {
 		return nil, m.vulnError
 	}
@@ -961,12 +961,12 @@ func TestPipeline_CleansDigestWhenNoLiveTagsRemain(t *testing.T) {
 // recordingScanner and recordingPolicy capture the evidence a scan ran with.
 type recordingScanner struct {
 	mockScanner
-	useVEXRepo []bool
+	vex []scanner.VEXSources
 }
 
-func (m *recordingScanner) ScanVulnerabilities(ctx context.Context, imageRef string, useVEXRepo bool) (*scanner.ScanResult, error) {
-	m.useVEXRepo = append(m.useVEXRepo, useVEXRepo)
-	return m.mockScanner.ScanVulnerabilities(ctx, imageRef, useVEXRepo)
+func (m *recordingScanner) ScanVulnerabilities(ctx context.Context, imageRef string, vex scanner.VEXSources) (*scanner.ScanResult, error) {
+	m.vex = append(m.vex, vex)
+	return m.mockScanner.ScanVulnerabilities(ctx, imageRef, vex)
 }
 
 type recordingPolicy struct {
@@ -1029,8 +1029,8 @@ func TestPipeline_PendingTaskScansWithEvidenceAtRunTime(t *testing.T) {
 	if len(pol.statements) != 1 || len(pol.statements[0]) != 1 || pol.statements[0][0].ID != "CVE-2026-0001" {
 		t.Errorf("policy evaluated with %+v, want the statement written after enqueue", pol.statements)
 	}
-	if len(scan.useVEXRepo) != 1 || !scan.useVEXRepo[0] {
-		t.Errorf("scanner useVEXRepo = %v, want [true]", scan.useVEXRepo)
+	if len(scan.vex) != 1 || !scan.vex[0].Repo || scan.vex[0].OCI {
+		t.Errorf("scanner vex = %+v, want [{Repo:true OCI:false}]", scan.vex)
 	}
 }
 

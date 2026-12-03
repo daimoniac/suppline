@@ -433,3 +433,34 @@ func TestConfigCatalogImplicitDefaultPolicy(t *testing.T) {
 		t.Errorf("override listing = %+v, want only the strict repository", listing.Overrides)
 	}
 }
+
+func TestConfigCatalogResolveVEXOCI(t *testing.T) {
+	cfg := &config.RegsyncConfig{
+		Defaults: config.Defaults{VEXOCI: boolPointer(true)},
+		Sync: []config.SyncEntry{
+			{Target: "registry.example/team/app", Type: "repository", VEXOCI: boolPointer(false)},
+			{Target: "registry.example/team/other", Type: "repository"},
+		},
+	}
+	subject := NewConfigCatalog(cfg)
+
+	if subject.ResolveEvidence("registry.example/team/app").UseVEXOCI {
+		t.Error("entry vex-oci: false should override the default")
+	}
+	if !subject.ResolveEvidence("registry.example/team/other").UseVEXOCI {
+		t.Error("entry without vex-oci should inherit the default")
+	}
+
+	// Turning vex-oci on changes the repository's decision, so its images are rescanned.
+	next := &config.RegsyncConfig{
+		Defaults: config.Defaults{VEXOCI: boolPointer(true)},
+		Sync: []config.SyncEntry{
+			{Target: "registry.example/team/app", Type: "repository", VEXOCI: boolPointer(true)},
+			{Target: "registry.example/team/other", Type: "repository"},
+		},
+	}
+	changed := DecisionChanges(cfg, next)
+	if strings.Join(changed, ",") != "registry.example/team/app" {
+		t.Errorf("DecisionChanges = %v, want [registry.example/team/app]", changed)
+	}
+}

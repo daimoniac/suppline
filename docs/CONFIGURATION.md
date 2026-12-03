@@ -122,6 +122,8 @@ defaults:
   policy:                   # Default policy
     expression: string        # CEL expression
     failureMessage: string    # Custom failure message
+  vex-repo: bool            # Apply the VEX repositories configured for Trivy, e.g. VEX Hub (default: false)
+  vex-oci: bool             # Apply the OpenVEX attestation attached to each image (default: false; see Image VEX attestations)
   vex:                     # Default VEX statements (optional)
     - id: string              # CVE identifier
       state: string           # Analysis state (not_affected, affected, in_triage, false_positive, resolved, resolved_with_pedigree)
@@ -150,6 +152,8 @@ sync:
     policy:                 # Policy override (optional)
       expression: string
       failureMessage: string
+    vex-repo: bool          # Override the default for this entry (optional)
+    vex-oci: bool           # Override the default for this entry (optional)
     vex:                    # VEX statements (optional)
       - id: string            # CVE identifier
         state: string         # Analysis state
@@ -174,6 +178,7 @@ in-place:
     allowUnused: bool
     policy: {expression: string, failureMessage: string}
     vex-repo: bool
+    vex-oci: bool             # Apply the OpenVEX attestation CI attached to each image
     vex: [...]                # Same statements as on sync entries
     vex-auto: [...]           # Written by triage
 ```
@@ -630,6 +635,18 @@ sync:
 - Expired statements are ignored (CVE counts normally)
 - Warnings logged for statements expiring within 7 days
 - Statements without `expires_at` never expire
+
+### Image VEX attestations (`vex-oci`)
+
+With `vex-oci: true`, suppline passes `--vex oci` to Trivy. Trivy looks up the OpenVEX attestation attached to the scanned digest as an OCI referrer (or the legacy cosign `.att` tag) and drops every finding a `not_affected` or `fixed` statement covers. Use it for in-place repositories whose CI attaches VEX, for example the statements a build derives from `npmAuditIgnoreAdvisories` in `.yarnrc.yml`.
+
+- **Trust:** Trivy verifies no signature. Anyone who can push to the image's repository can exempt its findings. Turn `vex-oci` on only where registry write access already means trust to ship, such as a GitLab project's own registry.
+- **What CI attaches:** an in-toto statement with predicate type `https://openvex.dev/ns/v0.2.0`, pushed as a referrer of the image digest, signed or not. `oras attach --artifact-type application/vnd.in-toto+json --annotation in-toto.io/predicate-type=https://openvex.dev/ns/v0.2.0` works, as does `cosign attest --type openvex`.
+- **One document per digest:** Trivy applies only the first OpenVEX document it finds. Replace the previous one instead of adding a second.
+- **Matching:** Trivy matches the CVE or GHSA it reports against a statement's `name` and `aliases`, so list both. Use `pkg:oci/<name>@sha256:<digest>` as the product, without `repository_url`, so the statement matches in any registry, and version-less package purls such as `pkg:npm/cross-spawn` as subcomponents.
+- **Record:** suppline runs Trivy with `--show-suppressed` and records each suppressed vulnerability as an applied VEX statement with source `image`. It counts as exempted (`exemptedCount`), appears in the scan's VEX statements and in suppline's own VEX attestation. Trivy already removed the finding, so it is not stored as a vulnerability. A statement in `suppline.yml` for the same id wins when it also exempts.
+- **Not for mirrored vendor images:** Docker Hardened Images, for example, attach dozens of OpenVEX documents per image, one per advisory, and Trivy reads only the first. Use `vex-repo` for vendor VEX.
+- `--vex oci` is marked experimental in Trivy.
 
 ## Examples
 

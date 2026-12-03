@@ -37,6 +37,7 @@ func mirrorView(cfg *config.RegsyncConfig) mirrorSettings {
 	d.CreateSBOMAttestation = nil
 	d.Policy = nil
 	d.VEXRepo = nil
+	d.VEXOCI = nil
 	d.VEX = nil
 	// In-place entries are never copied, so adding or editing one does not
 	// restart the mirror.
@@ -49,6 +50,7 @@ func mirrorView(cfg *config.RegsyncConfig) mirrorSettings {
 		entry.SCAIValidityExtension = ""
 		entry.Policy = nil
 		entry.VEXRepo = nil
+		entry.VEXOCI = nil
 		entry.Ignore = false
 		entry.CreateVulnerabilityAttestation = nil
 		entry.CreateSBOMAttestation = nil

@@ -1074,3 +1074,31 @@ func TestEngine_Evaluate_ExemptingVEXStates(t *testing.T) {
 		})
 	}
 }
+
+func TestEngine_Evaluate_ImageVEXCountsAsExempted(t *testing.T) {
+	engine, err := NewEngine(slog.Default(), PolicyConfig{Expression: "criticalCount == 0 && exemptedCount == 2"})
+	if err != nil {
+		t.Fatalf("failed to create engine: %v", err)
+	}
+	result := &scanner.ScanResult{
+		ImageRef: "test/image:v1",
+		// Trivy already dropped CVE-2026-2 and CVE-2026-3 (vex-oci); only the config-exempted one is left.
+		Vulnerabilities: []types.Vulnerability{{ID: "CVE-2026-1", Severity: "CRITICAL", PackageName: "pkg1"}},
+		ImageVEX: []types.VEXStatement{
+			{ID: "CVE-2026-1", State: types.VEXStateNotAffected, Source: types.VEXSourceImage},
+			{ID: "CVE-2026-2", State: types.VEXStateNotAffected, Source: types.VEXSourceImage},
+		},
+	}
+	config := []types.VEXStatement{{ID: "CVE-2026-1", State: types.VEXStateNotAffected}}
+
+	decision, err := engine.Evaluate(context.Background(), "test/image:v1", result, config)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !decision.Passed {
+		t.Errorf("expected pass, got %q", decision.Reason)
+	}
+	if decision.ExemptedVulnCount != 2 || len(decision.ExemptedCVEs) != 2 {
+		t.Errorf("exempted = %d %v, want 2 without duplicates", decision.ExemptedVulnCount, decision.ExemptedCVEs)
+	}
+}

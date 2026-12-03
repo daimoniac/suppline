@@ -58,6 +58,7 @@ func (s *Store) ListVEXStatements(ctx context.Context, filter VEXFilter) ([]*typ
 					AppliedAt:     vs.AppliedAt,
 					ExpiresAt:     vs.ExpiresAt,
 					Repository:    repository,
+					Source:        vs.Source,
 				}
 			}
 		}

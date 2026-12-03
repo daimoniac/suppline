@@ -172,7 +172,7 @@ func (p *Pipeline) scanPhase(ctx context.Context, task *queue.ScanTask, imageRef
 	// Scan vulnerabilities
 	vulnStart := time.Now()
 	p.logger.Debug("scanning vulnerabilities", "image_ref", imageRef)
-	scanResult, err := p.worker.scanner.ScanVulnerabilities(ctx, imageRef, evidence.UseVEXRepo)
+	scanResult, err := p.worker.scanner.ScanVulnerabilities(ctx, imageRef, scanner.VEXSources{Repo: evidence.UseVEXRepo, OCI: evidence.UseVEXOCI})
 	if err != nil {
 		// Classify scanner errors to detect MANIFEST_UNKNOWN
 		classifiedErr := errors.ClassifyRegistryError(err)
@@ -182,6 +182,7 @@ func (p *Pipeline) scanPhase(ctx context.Context, task *queue.ScanTask, imageRef
 	p.logger.Info("vulnerability scan completed",
 		"image_ref", imageRef,
 		"total_vulnerabilities", len(scanResult.Vulnerabilities),
+		"image_vex_suppressed", len(scanResult.ImageVEX),
 		"duration", durations["vuln_scan"])
 
 	scanResult.ImageCreatedAt = manifest.CreatedAt
@@ -392,8 +393,9 @@ func (p *Pipeline) attestationPhase(ctx context.Context, task *queue.ScanTask, i
 	// VEX attestation (if there are applied VEX statements)
 	if policyDecision != nil && len(policyDecision.ExemptedCVEs) > 0 {
 		var appliedStatements []types.AppliedVEXStatement
+		statements := withImageVEX(evidence.VEXStatements, scanResult.ImageVEX)
 		for _, cve := range policyDecision.ExemptedCVEs {
-			for _, stmt := range evidence.VEXStatements {
+			for _, stmt := range statements {
 				if stmt.ID == cve {
 					appliedStatements = append(appliedStatements, types.AppliedVEXStatement{
 						CVEID:         cve,
@@ -402,6 +404,7 @@ func (p *Pipeline) attestationPhase(ctx context.Context, task *queue.ScanTask, i
 						Detail:        stmt.Detail,
 						ExpiresAt:     stmt.ExpiresAt,
 						AppliedAt:     time.Now().Unix(),
+						Source:        types.AppliedVEXSource(stmt.Source),
 					})
 					break
 				}
@@ -458,7 +461,7 @@ func (p *Pipeline) attestationPhase(ctx context.Context, task *queue.ScanTask, i
 // persistencePhase records scan results to state store
 func (p *Pipeline) persistencePhase(ctx context.Context, task *queue.ScanTask, scanResult *scanner.ScanResult, policyDecision *policy.PolicyDecision, attestResult *attestationResult, scannedAt time.Time, evidence catalog.Evidence) error {
 	// Build scan record from workflow results
-	scanRecord := buildScanRecord(task, scanResult, policyDecision, attestResult, scannedAt, evidence.VEXStatements)
+	scanRecord := buildScanRecord(task, scanResult, policyDecision, attestResult, scannedAt, withImageVEX(evidence.VEXStatements, scanResult.ImageVEX))
 
 	// Calculate and update scan duration
 	scanDuration := time.Since(scannedAt)

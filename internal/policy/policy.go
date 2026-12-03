@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"cel.dev/cel-go/cel"
@@ -292,6 +293,16 @@ func (e *Engine) Evaluate(ctx context.Context, imageRef string, result *scanner.
 		}
 
 		enrichedVulns = append(enrichedVulns, enriched)
+	}
+
+	// Trivy dropped the findings the image's own VEX attestation covers
+	// (vex-oci). They never reach the CEL input, but they are exemptions.
+	for _, stmt := range result.ImageVEX {
+		if slices.Contains(decision.ExemptedCVEs, stmt.ID) {
+			continue
+		}
+		exemptedCount++
+		decision.ExemptedCVEs = append(decision.ExemptedCVEs, stmt.ID)
 	}
 
 	decision.CriticalVulnCount = criticalCount

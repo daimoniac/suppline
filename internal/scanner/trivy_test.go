@@ -115,7 +115,7 @@ func TestScanVulnerabilities_VEXRepoFlag(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			if _, err := scanner.ScanVulnerabilities(ctx, "myregistry/nginx@sha256:abc123", tc.useVEXRepo); err != nil {
+			if _, err := scanner.ScanVulnerabilities(ctx, "myregistry/nginx@sha256:abc123", VEXSources{Repo: tc.useVEXRepo}); err != nil {
 				t.Fatalf("ScanVulnerabilities failed: %v", err)
 			}
 
@@ -136,5 +136,38 @@ func TestScanVulnerabilities_VEXRepoFlag(t *testing.T) {
 				t.Errorf("expected '--vex repo' NOT in trivy args but found; args log:\n%s", content)
 			}
 		})
+	}
+}
+
+func TestScanVulnerabilities_VEXOCIFlag(t *testing.T) {
+	fakeDir, argsLog := makeFakeTrivy(t)
+	t.Setenv("PATH", fakeDir+":"+os.Getenv("PATH"))
+
+	scanner, err := NewTrivyScanner(config.ScannerConfig{ServerAddr: "localhost:4954", Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatalf("NewTrivyScanner: %v", err)
+	}
+	if _, err := scanner.ScanVulnerabilities(context.Background(), "myregistry/app@sha256:abc123", VEXSources{Repo: true, OCI: true}); err != nil {
+		t.Fatalf("ScanVulnerabilities failed: %v", err)
+	}
+
+	raw, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatalf("args log not found: %v", err)
+	}
+	var jsonRun, cosignRun string
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		switch {
+		case strings.Contains(line, "--format json"):
+			jsonRun = line
+		case strings.Contains(line, "--format cosign-vuln"):
+			cosignRun = line
+		}
+	}
+	if !strings.Contains(jsonRun, "--vex oci --vex repo --show-suppressed") {
+		t.Errorf("json run should apply image VEX first and report suppressed findings; got:\n%s", jsonRun)
+	}
+	if !strings.Contains(cosignRun, "--vex oci --vex repo") || strings.Contains(cosignRun, "--show-suppressed") {
+		t.Errorf("cosign-vuln run should apply both VEX sources without --show-suppressed; got:\n%s", cosignRun)
 	}
 }

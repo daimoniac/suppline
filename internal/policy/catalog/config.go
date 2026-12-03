@@ -137,6 +137,7 @@ func fingerprintDecision(policy *config.PolicyConfig, evidence Evidence) string 
 		fmt.Fprintf(&b, "%s\n%s\n", policy.Expression, policy.FailureMessage)
 	}
 	fmt.Fprintf(&b, "vexrepo=%t\n", evidence.UseVEXRepo)
+	fmt.Fprintf(&b, "vexoci=%t\n", evidence.UseVEXOCI)
 	for _, statement := range evidence.VEXStatements {
 		expires := ""
 		if statement.ExpiresAt != nil {
@@ -236,6 +237,9 @@ func effectiveIn(cfg *config.RegsyncConfig, repository string) (*config.PolicyCo
 	if cfg.Defaults.VEXRepo != nil {
 		evidence.UseVEXRepo = *cfg.Defaults.VEXRepo
 	}
+	if cfg.Defaults.VEXOCI != nil {
+		evidence.UseVEXOCI = *cfg.Defaults.VEXOCI
+	}
 
 	seen := make(map[string]struct{})
 	for _, statement := range cfg.Defaults.VEX {
@@ -249,6 +253,7 @@ func effectiveIn(cfg *config.RegsyncConfig, repository string) (*config.PolicyCo
 
 	policyOverridden := false
 	vexRepoOverridden := false
+	vexOCIOverridden := false
 	_ = cfg.ForEachActive(func(i int) error {
 		sync := cfg.Sync[i]
 		if targetRepository(sync) != repository {
@@ -261,6 +266,10 @@ func effectiveIn(cfg *config.RegsyncConfig, repository string) (*config.PolicyCo
 		if sync.VEXRepo != nil && !vexRepoOverridden {
 			evidence.UseVEXRepo = *sync.VEXRepo
 			vexRepoOverridden = true
+		}
+		if sync.VEXOCI != nil && !vexOCIOverridden {
+			evidence.UseVEXOCI = *sync.VEXOCI
+			vexOCIOverridden = true
 		}
 		for _, statement := range sync.VEX {
 			if _, exists := seen[statement.ID]; exists {

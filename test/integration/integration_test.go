@@ -23,6 +23,9 @@ import (
 	"github.com/daimoniac/suppline/internal/types"
 )
 
+// noVEX scans without VEX sources. Tests shadow the scanner package with a variable.
+var noVEX = scanner.VEXSources{}
+
 // TestMain sets up and tears down the test environment
 func TestMain(m *testing.M) {
 	// Check if integration tests should run
@@ -211,7 +214,7 @@ func TestTrivyScanner(t *testing.T) {
 		// Use a known vulnerable image for testing
 		imageRef := "alpine:3.7"
 
-		result, err := scanner.ScanVulnerabilities(ctx, imageRef, false)
+		result, err := scanner.ScanVulnerabilities(ctx, imageRef, noVEX)
 		if err != nil {
 			t.Fatalf("Failed to scan vulnerabilities: %v", err)
 		}
@@ -276,7 +279,7 @@ func TestTrivyScanner(t *testing.T) {
 		t.Logf("Testing private image authentication: %s", privateImage)
 
 		// Try to scan the private image
-		result, err := scanner.ScanVulnerabilities(ctx, privateImage, false)
+		result, err := scanner.ScanVulnerabilities(ctx, privateImage, noVEX)
 		if err != nil {
 			// If this fails, it likely means authentication isn't working
 			t.Logf("Private image scan failed (may indicate auth issue): %v", err)
@@ -610,7 +613,7 @@ func TestEndToEndWorkflow(t *testing.T) {
 		}
 
 		// 3. Scan for vulnerabilities
-		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, false)
+		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, noVEX)
 		if err != nil {
 			t.Fatalf("Failed to scan vulnerabilities: %v", err)
 		}
@@ -1399,7 +1402,7 @@ func TestOptimizedAttestationFlow(t *testing.T) {
 		// Step 2: Scan vulnerabilities (once)
 		t.Log("Step 2: Scanning vulnerabilities...")
 		scanStartTime := time.Now()
-		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, false)
+		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, noVEX)
 		if err != nil {
 			t.Fatalf("Failed to scan vulnerabilities: %v", err)
 		}
@@ -1494,7 +1497,7 @@ func TestCompleteWorkerWorkflow(t *testing.T) {
 
 		// Step 1: Scan for vulnerabilities
 		t.Log("Step 1: Scanning for vulnerabilities...")
-		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, false)
+		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, noVEX)
 		if err != nil {
 			t.Fatalf("Failed to scan vulnerabilities: %v", err)
 		}
@@ -1602,7 +1605,7 @@ func TestCompleteWorkerWorkflow(t *testing.T) {
 
 		// Step 1: Scan for vulnerabilities
 		t.Log("Step 1: Scanning vulnerable image...")
-		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, false)
+		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, noVEX)
 		if err != nil {
 			t.Fatalf("Failed to scan vulnerabilities: %v", err)
 		}
@@ -1710,7 +1713,7 @@ func TestCompleteWorkerWorkflow(t *testing.T) {
 
 		// Step 1: Scan for vulnerabilities
 		t.Log("Step 1: Scanning image...")
-		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, false)
+		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, noVEX)
 		if err != nil {
 			t.Fatalf("Failed to scan vulnerabilities: %v", err)
 		}
@@ -1868,7 +1871,7 @@ func TestCompleteWorkerWorkflow(t *testing.T) {
 
 		// First scan: with VEX statement (should pass and sign)
 		t.Log("First scan: with VEX statement...")
-		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, false)
+		scanResult, err := trivyScanner.ScanVulnerabilities(ctx, imageRef, noVEX)
 		if err != nil {
 			t.Fatalf("Failed to scan vulnerabilities: %v", err)
 		}
@@ -2015,7 +2018,7 @@ func (m *mockWorkerScanner) GenerateSBOM(ctx context.Context, imageRef string) (
 	}, nil
 }
 
-func (m *mockWorkerScanner) ScanVulnerabilities(ctx context.Context, imageRef string, useVEXRepo bool) (*scanner.ScanResult, error) {
+func (m *mockWorkerScanner) ScanVulnerabilities(ctx context.Context, imageRef string, vex scanner.VEXSources) (*scanner.ScanResult, error) {
 	if m.vulnError != nil {
 		return nil, m.vulnError
 	}

@@ -3,6 +3,8 @@ package scanner
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/daimoniac/suppline/internal/types"
 )
 
 func TestFindingsFromTrivyReadsDistroFacts(t *testing.T) {
@@ -82,5 +84,40 @@ func TestVendorSeverityAcceptsNumericCodes(t *testing.T) {
 	}
 	if vendors["debian"] != "HIGH" || vendors["ubuntu"] != "MEDIUM" {
 		t.Fatalf("severities = %#v", vendors)
+	}
+}
+
+func TestImageVEXFromTrivy(t *testing.T) {
+	// Shape of `trivy image --format json --vex oci --vex repo --show-suppressed` (v0.76.2).
+	raw := `{"Results":[{"Target":"Node.js","Vulnerabilities":[{"VulnerabilityID":"CVE-2026-1","PkgName":"tar"}],
+	"ExperimentalModifiedFindings":[
+	 {"Type":"vulnerability","Status":"not_affected","Statement":"exempted via yarnrc.yml by developers",
+	  "Source":"VEX attestation in OCI registry (pkg:oci/app@sha256:abc?repository_url=registry.example%2Fapp)",
+	  "Finding":{"VulnerabilityID":"CVE-2026-137199","PkgName":"cross-spawn"}},
+	 {"Type":"vulnerability","Status":"not_affected","Source":"VEX attestation in OCI registry (pkg:oci/app@sha256:abc)",
+	  "Finding":{"VulnerabilityID":"CVE-2026-137199","PkgName":"cross-spawn","PkgPath":"other/node_modules/cross-spawn"}},
+	 {"Type":"vulnerability","Status":"fixed","Source":"VEX attestation in OCI registry (pkg:oci/app@sha256:abc)",
+	  "Finding":{"VulnerabilityID":"CVE-2026-2"}},
+	 {"Type":"vulnerability","Status":"not_affected","Source":"VEX Repository: default (https://github.com/aquasecurity/vexhub)",
+	  "Finding":{"VulnerabilityID":"CVE-2026-3"}},
+	 {"Type":"vulnerability","Status":"ignored","Source":".trivyignore","Finding":{"VulnerabilityID":"CVE-2026-4"}}
+	]}]}`
+	var response trivyScanResponse
+	if err := json.Unmarshal([]byte(raw), &response); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	got := imageVEXFromTrivy(response)
+	want := []types.VEXStatement{
+		{ID: "CVE-2026-137199", State: types.VEXStateNotAffected, Detail: "exempted via yarnrc.yml by developers", Source: types.VEXSourceImage},
+		{ID: "CVE-2026-2", State: types.VEXStateResolved, Source: types.VEXSourceImage},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("imageVEXFromTrivy() = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i].ID != want[i].ID || got[i].State != want[i].State || got[i].Detail != want[i].Detail || got[i].Source != want[i].Source {
+			t.Errorf("statement %d = %+v, want %+v", i, got[i], want[i])
+		}
 	}
 }

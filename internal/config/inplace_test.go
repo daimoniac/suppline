@@ -160,3 +160,38 @@ func TestWorkerUrgentConcurrency(t *testing.T) {
 		t.Fatalf("5 = %d", got)
 	}
 }
+
+func TestInPlace_VEXOCIOverridesDefaults(t *testing.T) {
+	cfg, err := parseInPlaceDoc(t,
+		"defaults:",
+		"  vex-oci: false",
+		"sync:",
+		"  - source: nginx",
+		"    target: mirror.example/nginx",
+		"    type: repository",
+		"in-place:",
+		"  - repository: registry.example/team/app",
+		"    vex-oci: true",
+	)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	var inPlace, mirrored *SyncEntry
+	for i := range cfg.Sync {
+		switch cfg.Sync[i].Target {
+		case "registry.example/team/app":
+			inPlace = &cfg.Sync[i]
+		case "mirror.example/nginx":
+			mirrored = &cfg.Sync[i]
+		}
+	}
+	if inPlace == nil || inPlace.VEXOCI == nil || !*inPlace.VEXOCI {
+		t.Fatalf("in-place entry vex-oci = %v, want true", inPlace)
+	}
+	if mirrored == nil || mirrored.VEXOCI != nil {
+		t.Errorf("mirrored entry vex-oci should stay unset, got %+v", mirrored)
+	}
+	if cfg.Defaults.VEXOCI == nil || *cfg.Defaults.VEXOCI {
+		t.Errorf("defaults vex-oci = %v, want false", cfg.Defaults.VEXOCI)
+	}
+}

@@ -180,10 +180,12 @@ type Defaults struct {
 	CreateVulnerabilityAttestation *bool `yaml:"createVulnerabilityAttestation,omitempty"`
 	// CreateSBOMAttestation reports whether a cosign SBOM attestation is published.
 	// Nil means yes. Kyverno reads these referrers too, so production sets this false.
-	CreateSBOMAttestation *bool                `yaml:"createSBOMAttestation,omitempty"`
-	Policy                *PolicyConfig        `yaml:"policy,omitempty"`
-	VEXRepo               *bool                `yaml:"vex-repo,omitempty"`
-	VEX                   []types.VEXStatement `yaml:"vex,omitempty"` // CycloneDX VEX statements merged with sync-specific ones
+	CreateSBOMAttestation *bool         `yaml:"createSBOMAttestation,omitempty"`
+	Policy                *PolicyConfig `yaml:"policy,omitempty"`
+	VEXRepo               *bool         `yaml:"vex-repo,omitempty"`
+	// VEXOCI applies OpenVEX attestations attached to the scanned image (trivy --vex oci).
+	VEXOCI *bool                `yaml:"vex-oci,omitempty"`
+	VEX    []types.VEXStatement `yaml:"vex,omitempty"` // CycloneDX VEX statements merged with sync-specific ones
 }
 
 // SyncEntry represents a single sync configuration.
@@ -220,6 +222,8 @@ type SyncEntry struct {
 	SCAIValidityExtension string               `yaml:"scaiValidityExtension,omitempty"`
 	Policy                *PolicyConfig        `yaml:"policy,omitempty"`
 	VEXRepo               *bool                `yaml:"vex-repo,omitempty"`
+	// VEXOCI overrides defaults.vex-oci for this entry.
+	VEXOCI *bool `yaml:"vex-oci,omitempty"`
 	// Cooldown overrides defaults.cooldown for this entry. "0" disables it.
 	Cooldown string `yaml:"cooldown,omitempty"`
 	// CooldownReleases skip the rest of the cooldown for single digests.
@@ -256,6 +260,7 @@ type InPlaceEntry struct {
 	VEX                            []types.VEXStatement `yaml:"vex,omitempty"`
 	VEXAuto                        []types.VEXStatement `yaml:"vex-auto,omitempty"`
 	VEXRepo                        *bool                `yaml:"vex-repo,omitempty"`
+	VEXOCI                         *bool                `yaml:"vex-oci,omitempty"`
 	RescanInterval                 string               `yaml:"rescanInterval,omitempty"`
 	SCAIValidityExtension          string               `yaml:"scaiValidityExtension,omitempty"`
 	ScanRequesters                 []string             `yaml:"scan-requesters,omitempty"`
@@ -278,6 +283,7 @@ func (e InPlaceEntry) syncEntry() SyncEntry {
 		VEX:                            e.VEX,
 		VEXAuto:                        e.VEXAuto,
 		VEXRepo:                        e.VEXRepo,
+		VEXOCI:                         e.VEXOCI,
 		RescanInterval:                 e.RescanInterval,
 		SCAIValidityExtension:          e.SCAIValidityExtension,
 		CreateVulnerabilityAttestation: e.CreateVulnerabilityAttestation,
