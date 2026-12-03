@@ -3,7 +3,6 @@ package catalog
 import (
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -88,35 +87,7 @@ func cloneForEdit(cfg *config.RegsyncConfig) *config.RegsyncConfig {
 // An added repository is included. A removed one is not: it has nothing left
 // to rescan. Identical decisions are not.
 func (c *ConfigCatalog) Replace(next *config.RegsyncConfig) []string {
-	if c == nil || next == nil {
-		return nil
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	before := c.decisionFingerprintsLocked()
-	c.publishLocked(next)
-	return changedRepositories(before, c.decisionFingerprintsLocked())
-}
-
-func (c *ConfigCatalog) decisionFingerprintsLocked() map[string]string {
-	if c == nil {
-		return map[string]string{}
-	}
-	return decisionFingerprints(c.config, true)
-}
-
-// decisionFingerprints fingerprints each repository's decision. withReleases
-// adds its Cooldown releases.
-func decisionFingerprints(cfg *config.RegsyncConfig, withReleases bool) map[string]string {
-	out := map[string]string{}
-	if cfg == nil {
-		return out
-	}
-	for _, repository := range cfg.GetTargetRepositories() {
-		policy, evidence := effectiveIn(cfg, repository)
-		out[repository] = fingerprintDecision(policy, evidence) + fingerprintCooldown(cfg, repository, withReleases)
-	}
-	return out
+	return c.ReplaceDelta(next).Repositories()
 }
 
 // DecisionChanges returns the repositories of next whose policy or VEX decision
@@ -128,24 +99,7 @@ func decisionFingerprints(cfg *config.RegsyncConfig, withReleases bool) map[stri
 // one queues the released digest itself, ahead of everything else. Requeuing
 // the repository's current images would only put them in front of it.
 func DecisionChanges(prev, next *config.RegsyncConfig) []string {
-	return changedRepositories(decisionFingerprints(prev, false), decisionFingerprints(next, false))
-}
-
-func fingerprintDecision(policy *config.PolicyConfig, evidence Evidence) string {
-	var b strings.Builder
-	if policy != nil {
-		fmt.Fprintf(&b, "%s\n%s\n", policy.Expression, policy.FailureMessage)
-	}
-	fmt.Fprintf(&b, "vexrepo=%t\n", evidence.UseVEXRepo)
-	fmt.Fprintf(&b, "vexoci=%t\n", evidence.UseVEXOCI)
-	for _, statement := range evidence.VEXStatements {
-		expires := ""
-		if statement.ExpiresAt != nil {
-			expires = strconv.FormatInt(*statement.ExpiresAt, 10)
-		}
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\n", statement.ID, statement.State, statement.Justification, expires, statement.Detail)
-	}
-	return b.String()
+	return DecisionDeltaOf(prev, next).Repositories()
 }
 
 // fingerprintCooldown covers what decides whether a scan stays pending: the
@@ -170,17 +124,6 @@ func fingerprintCooldown(cfg *config.RegsyncConfig, repository string, withRelea
 		return nil
 	})
 	return b.String()
-}
-
-func changedRepositories(before, after map[string]string) []string {
-	changed := make([]string, 0)
-	for repository, fingerprint := range after {
-		if previous, ok := before[repository]; !ok || previous != fingerprint {
-			changed = append(changed, repository)
-		}
-	}
-	sort.Strings(changed)
-	return changed
 }
 
 func (c *ConfigCatalog) ResolvePolicy(repository string) (policy.PolicyConfig, error) {

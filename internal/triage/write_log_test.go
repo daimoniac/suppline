@@ -24,11 +24,11 @@ type countingRequeuer struct {
 	repositories []string
 }
 
-func (c *countingRequeuer) RequeueRepositories(_ context.Context, repositories []string) (int, error) {
+func (c *countingRequeuer) RequeueScoped(_ context.Context, delta catalog.DecisionDelta) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.repositories = append(c.repositories, repositories...)
-	return 2 * len(repositories), nil
+	c.repositories = append(c.repositories, delta.Repositories()...)
+	return 2 * len(delta), nil
 }
 
 // internal-1, 2026-11-16: a triage re-add of CVE-2026-119618 on snipe_snipe-it

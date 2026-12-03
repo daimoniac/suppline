@@ -36,12 +36,14 @@ sync:
 `
 
 type recordingRequeuer struct {
-	calls [][]string
+	calls  [][]string
+	deltas []catalog.DecisionDelta
 }
 
-func (r *recordingRequeuer) RequeueRepositories(_ context.Context, repositories []string) (int, error) {
-	r.calls = append(r.calls, append([]string(nil), repositories...))
-	return len(repositories), nil
+func (r *recordingRequeuer) RequeueScoped(_ context.Context, delta catalog.DecisionDelta) (int, error) {
+	r.calls = append(r.calls, delta.Repositories())
+	r.deltas = append(r.deltas, delta)
+	return len(delta), nil
 }
 
 type blockingRequeuer struct {
@@ -49,10 +51,10 @@ type blockingRequeuer struct {
 	ctxErr  error
 }
 
-func (r *blockingRequeuer) RequeueRepositories(ctx context.Context, repositories []string) (int, error) {
+func (r *blockingRequeuer) RequeueScoped(ctx context.Context, delta catalog.DecisionDelta) (int, error) {
 	<-r.release
 	r.ctxErr = ctx.Err()
-	return len(repositories), nil
+	return len(delta), nil
 }
 
 func localEditor(t *testing.T) (*Editor, string, *catalog.ConfigCatalog, *recordingRequeuer) {
@@ -123,6 +125,10 @@ func TestEditorLocalEditWritesRefreshesAndRequeues(t *testing.T) {
 	editor.WaitRequeues()
 	if len(requeue.calls) != 1 || strings.Join(requeue.calls[0], ",") != "registry.local/app" {
 		t.Errorf("requeued %v, want [[registry.local/app]]", requeue.calls)
+	}
+	// Only images that have the finding can change: the requeue is scoped to it.
+	if scope := requeue.deltas[0]["registry.local/app"]; scope.All || strings.Join(scope.IDs, ",") != "CVE-2026-1" {
+		t.Errorf("scope = %+v, want only CVE-2026-1", scope)
 	}
 	if strings.Join(result.Requeue, ",") != "registry.local/app" {
 		t.Errorf("Requeue = %v, want [registry.local/app]", result.Requeue)

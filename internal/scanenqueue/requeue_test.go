@@ -3,10 +3,13 @@ package scanenqueue
 import (
 	"context"
 	"sort"
+	"strings"
 	"testing"
 
+	"github.com/daimoniac/suppline/internal/policy/catalog"
 	"github.com/daimoniac/suppline/internal/statestore"
 	"github.com/daimoniac/suppline/internal/statestore/storetest"
+	"github.com/daimoniac/suppline/internal/types"
 )
 
 func newRequeueStore(t *testing.T) *statestore.Store {
@@ -119,4 +122,69 @@ func TestRequeueWithoutStore(t *testing.T) {
 	if _, err := enqueuer.RequeueRepositories(context.Background(), []string{"team/app"}); err == nil {
 		t.Fatal("RequeueRepositories() without a store returned nil error")
 	}
+}
+
+// internal-1, 2026-12-03: commenting out one defaults VEX statement changed the
+// decision of all 130 repositories, and the reload requeued every current image.
+// Only images with that finding could change.
+func TestRequeueScoped(t *testing.T) {
+	store, err := statestore.NewPostgresStore(storetest.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	for _, scan := range []struct {
+		repo, digest, tag string
+		cves              []string
+	}{
+		{"team/app", "sha256:a", "v1", []string{"CVE-1", "CVE-2"}},
+		{"team/app", "sha256:b", "v2", []string{"CVE-2"}},
+		{"team/app-old", "sha256:c", "v1", []string{"CVE-1"}}, // CVE-1, but its scope names CVE-9
+		{"other/x", "sha256:d", "v1", nil},
+		{"other/x", "sha256:e", "v2", nil},
+		{"idle/y", "sha256:f", "v1", []string{"CVE-1"}}, // unchanged repository
+	} {
+		record := &statestore.ScanRecord{Repository: scan.repo, Digest: scan.digest, Tag: scan.tag, PolicyPassed: true, PolicyStatus: "passed"}
+		for _, cve := range scan.cves {
+			record.Vulnerabilities = append(record.Vulnerabilities, types.VulnerabilityRecord{CVEID: cve, Severity: "HIGH", PackageName: "pkg"})
+		}
+		if err := store.RecordScan(context.Background(), record); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	taskQueue := &capturingQueue{}
+	queued, err := New(taskQueue, store).RequeueScoped(context.Background(), catalog.DecisionDelta{
+		"team/app":     {IDs: []string{"CVE-1"}},
+		"team/app-old": {IDs: []string{"CVE-9"}},
+		"other/x":      {All: true},
+	})
+	if err != nil {
+		t.Fatalf("RequeueScoped() error = %v", err)
+	}
+	want := []string{"other/x@sha256:d", "other/x@sha256:e", "team/app@sha256:a"}
+	if got := submittedImages(taskQueue); strings.Join(got, ",") != strings.Join(want, ",") || queued != len(want) {
+		t.Errorf("requeued %v (%d), want %v", got, queued, want)
+	}
+}
+
+func TestRequeueScopedWithoutFindingsRequeuesWholeRepositories(t *testing.T) {
+	taskQueue := &capturingQueue{}
+	queued, err := New(taskQueue, scansOnly{newRequeueStore(t)}).RequeueScoped(context.Background(), catalog.DecisionDelta{
+		"team/app": {IDs: []string{"CVE-1"}},
+	})
+	if err != nil {
+		t.Fatalf("RequeueScoped() error = %v", err)
+	}
+	want := []string{"team/app@sha256:a", "team/app@sha256:b"}
+	if got := submittedImages(taskQueue); strings.Join(got, ",") != strings.Join(want, ",") || queued != len(want) {
+		t.Errorf("requeued %v (%d), want %v", got, queued, want)
+	}
+}
+
+// scansOnly hides QueryVulnerabilitiesByCVEIDs.
+type scansOnly struct{ store *statestore.Store }
+
+func (s scansOnly) ListScans(ctx context.Context, filter statestore.ScanFilter) ([]*statestore.ScanRecord, error) {
+	return s.store.ListScans(ctx, filter)
 }

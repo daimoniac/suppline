@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/daimoniac/suppline/internal/policy/catalog"
 	"github.com/daimoniac/suppline/internal/statestore"
+	"github.com/daimoniac/suppline/internal/types"
 )
 
 // ScanLister reads the current scan of each repository tag.
@@ -102,4 +104,77 @@ func (e *Enqueuer) requeue(ctx context.Context, repository string, seen map[stri
 			return queued, errors.Join(errs...)
 		}
 	}
+}
+
+// FindingLister finds the current images whose latest scan has a finding.
+type FindingLister interface {
+	QueryVulnerabilitiesByCVEIDs(ctx context.Context, filter statestore.VulnFilter, cveIDs []string) ([]*types.VulnerabilityRecord, error)
+}
+
+// RequeueScoped submits a rescan for the images each repository's decision
+// change can affect: every current image for an All scope, otherwise only the
+// images whose latest scan has a finding with one of the scope's IDs. A VEX
+// statement for an ID no image has changes no verdict, so it queues nothing.
+// Without a FindingLister every changed repository is requeued in full.
+func (e *Enqueuer) RequeueScoped(ctx context.Context, delta catalog.DecisionDelta) (int, error) {
+	var whole []string
+	byID := map[string]map[string]struct{}{} // lower-case repository -> IDs
+	var ids []string
+	seenID := map[string]struct{}{}
+	finder, canFind := e.scans.(FindingLister)
+	for _, repository := range delta.Repositories() {
+		scope := delta[repository]
+		if scope.All || !canFind {
+			whole = append(whole, repository)
+			continue
+		}
+		set := map[string]struct{}{}
+		for _, id := range scope.IDs {
+			set[id] = struct{}{}
+			if _, ok := seenID[id]; !ok {
+				seenID[id] = struct{}{}
+				ids = append(ids, id)
+			}
+		}
+		byID[strings.ToLower(repository)] = set
+	}
+
+	queued, err := e.RequeueRepositories(ctx, whole)
+	var errs []error
+	if err != nil {
+		errs = append(errs, err)
+		if isListError(err) {
+			return queued, errors.Join(errs...)
+		}
+	}
+	if len(ids) == 0 {
+		return queued, errors.Join(errs...)
+	}
+
+	findings, err := finder.QueryVulnerabilitiesByCVEIDs(ctx, statestore.VulnFilter{}, ids)
+	if err != nil {
+		errs = append(errs, listError{fmt.Errorf("requeue by finding: %w", err)})
+		return queued, errors.Join(errs...)
+	}
+	seen := map[string]struct{}{}
+	for _, finding := range findings {
+		set, ok := byID[strings.ToLower(finding.Repository)]
+		if !ok {
+			continue
+		}
+		if _, affected := set[finding.CVEID]; !affected {
+			continue
+		}
+		key := finding.Repository + "@" + finding.Digest
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		if _, err := e.EnqueueRescan(ctx, Image{Repository: finding.Repository, Digest: finding.Digest, Tag: finding.Tag}); err != nil {
+			errs = append(errs, fmt.Errorf("requeue %s: %w", key, err))
+			continue
+		}
+		queued++
+	}
+	return queued, errors.Join(errs...)
 }

@@ -42,9 +42,9 @@ type RepoTarget struct {
 	SpecErr error
 }
 
-// Requeuer rescans the current images of repositories.
+// Requeuer rescans the current images a decision change can affect.
 type Requeuer interface {
-	RequeueRepositories(ctx context.Context, repositories []string) (int, error)
+	RequeueScoped(ctx context.Context, delta catalog.DecisionDelta) (int, error)
 }
 
 // Change is one edit. File rewrites the YAML document; Running applies the
@@ -168,7 +168,8 @@ func (e *Editor) Apply(ctx context.Context, change Change) (Result, error) {
 		e.log.Error("config was written but the running configuration was not refreshed", "mode", mode, "commit", result.Commit, "error", err)
 		return result, &RefreshError{Err: err}
 	}
-	changed := catalog.DecisionChanges(before, e.running.Current())
+	delta := catalog.DecisionDeltaOf(before, e.running.Current())
+	changed := delta.Repositories()
 	if len(changed) == 0 || e.requeue == nil {
 		return result, nil
 	}
@@ -180,7 +181,7 @@ func (e *Editor) Apply(ctx context.Context, change Change) (Result, error) {
 	e.requeues.Add(1)
 	go func() {
 		defer e.requeues.Done()
-		queued, err := e.requeue.RequeueRepositories(requeueCtx, changed)
+		queued, err := e.requeue.RequeueScoped(requeueCtx, delta)
 		if err != nil {
 			e.log.Error("config edit requeue incomplete", "repositories", changed, "queued", queued, "error", err)
 			return

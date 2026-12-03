@@ -515,15 +515,22 @@ func run() error {
 		go func() {
 			defer wg.Done()
 			configreload.Run(ctx, logger, cfg.RegsyncPath, configreload.Interval, loadedConfig, func(parsed *config.RegsyncConfig) {
-				changed := repositoryPolicies.Replace(parsed)
-				logger.Info("reloaded suppline config", "path", cfg.RegsyncPath, "repositories_changed", len(changed))
-				queued, err := scanEnqueuer.RequeueRepositories(ctx, changed)
-				if err != nil {
-					logger.Error("config reload requeue failed", "repositories", len(changed), "queued", queued, "error", err)
+				delta := repositoryPolicies.ReplaceDelta(parsed)
+				logger.Info("reloaded suppline config", "path", cfg.RegsyncPath, "repositories_changed", len(delta))
+				if len(delta) == 0 {
+					return
 				}
-				if queued > 0 {
-					logger.Info("queued scans after config reload", "images", queued, "repositories", len(changed))
-				}
+				// Enqueue blocks while the scan queue is full. Requeue in the
+				// background so a large change never stops the next reload.
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					queued, err := scanEnqueuer.RequeueScoped(ctx, delta)
+					if err != nil {
+						logger.Error("config reload requeue failed", "repositories", len(delta), "queued", queued, "error", err)
+					}
+					logger.Info("queued scans after config reload", "images", queued, "repositories", len(delta))
+				}()
 			})
 		}()
 
