@@ -112,12 +112,10 @@ export function cooldownDaysLeft(ageSeconds?: number, cooldownSeconds?: number, 
   return Math.ceil(remainingSeconds / (24 * 60 * 60));
 }
 
-/**
- * Whether a release can still speed up a scan: it is pending in its cooldown
- * and the cooldown is not over. Unknown remaining time counts as releasable.
- */
-export function isReleasableHeld(policyStatus?: string, ageSeconds?: number, cooldownSeconds?: number, scannedAt?: number): boolean {
-  return policyStatus === 'pending' && cooldownDaysLeft(ageSeconds, cooldownSeconds, scannedAt) !== 0;
+/** Days of cooldown left from a number of seconds; null when unknown. */
+export function heldDaysLeft(remainingSeconds?: number): number | null {
+  if (remainingSeconds == null) return null;
+  return remainingSeconds <= 0 ? 0 : Math.ceil(remainingSeconds / (24 * 60 * 60));
 }
 
 /** "Held, 3d remaining" for a scan whose cooldown is not over. */

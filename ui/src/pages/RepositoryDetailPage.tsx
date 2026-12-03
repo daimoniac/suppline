@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
-import { formatRelativeTime, cooldownDaysLeft, formatHeld, compareTagNames, isReleasableHeld } from '../lib/utils';
+import { formatRelativeTime, cooldownDaysLeft, formatHeld, compareTagNames, heldDaysLeft } from '../lib/utils';
 import { useImageUsageFilter } from '../lib/imageUsageFilter';
 import { LoadingState, ErrorState, StatusBadge, VulnCounts, SortHeader, Pagination, ConfirmModal, RuntimeUsageBadge, PageFiltersBar, FilterActionButton, PolicyStatusSelect, PolicyDescriptionText, RepoName, FullRefWithCopy, ReleaseHeldModal } from '../components/ui';
 import type { RepositoryTag } from '../lib/api';
@@ -24,12 +24,14 @@ export default function RepositoryDetailPage() {
   const [total, setTotal] = useState(0);
   const [policyDescription, setPolicyDescription] = useState('');
   const [policyExpression, setPolicyExpression] = useState('');
+  const [heldCount, setHeldCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [policyFilter, setPolicyFilter] = useState('all');
   const [confirmRescan, setConfirmRescan] = useState<{ type: 'repo' | 'tag'; name: string } | null>(null);
   const [releasingAll, setReleasingAll] = useState(false);
+  const [releaseTag, setReleaseTag] = useState<RepositoryTag | null>(null);
 
   const policyFilteredTags = useMemo(() => {
     if (policyFilter === 'all') return allTags;
@@ -68,6 +70,7 @@ export default function RepositoryDetailPage() {
         if (fetchOffset === 0) {
           setPolicyDescription(resp?.PolicyDescription || '');
           setPolicyExpression(resp?.PolicyExpression || '');
+          setHeldCount(resp?.HeldCount || 0);
         }
         collected.push(...pageTags);
         fetchOffset += pageTags.length;
@@ -116,13 +119,17 @@ export default function RepositoryDetailPage() {
 
   useEffect(() => { scheduleEffectLoad(load); }, [load]);
 
-  // Distinct digests held in their cooldown. A tag search narrows this list,
-  // but the release itself covers every held digest of the repository.
-  const heldDigestCount = useMemo(() => new Set(
-    allTags
-      .filter(tag => tag.Digest && isReleasableHeld(tag.PolicyStatus, tag.ReleaseAgeSeconds, tag.MinimumReleaseAgeSeconds, tag.LastScanTime))
-      .map(tag => tag.Digest),
-  ).size, [allTags]);
+  const releaseTagHeld = async (reason: string) => {
+    if (!releaseTag) return;
+    try {
+      const result = await apiClient.releaseCooldown(decodedName, releaseTag.Held?.Digest || releaseTag.Digest, reason);
+      toast(result.commit ? `Released; committed ${result.commit.slice(0, 7)}. The tag moves after a passing scan.` : 'Released. The tag moves after a passing scan.', 'success');
+      await load();
+    } catch (e: unknown) {
+      toast(e instanceof Error ? e.message : 'Failed to release digest', 'error');
+      throw e;
+    }
+  };
 
   const releaseAllHeld = async (reason: string) => {
     try {
@@ -159,11 +166,11 @@ export default function RepositoryDetailPage() {
 
   return (
     <div>
-      <div className="flex items-center gap-4 mb-6">
+      <div className="flex flex-wrap items-center gap-4 mb-6">
         <Link to="/repositories" className="p-2 rounded-lg border border-border hover:bg-bg-tertiary transition-colors">
           <ArrowLeft className="w-4 h-4" />
         </Link>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0 basis-64">
           <h1 className="text-2xl font-bold"><RepoName repo={decodedName} iconClassName="w-5 h-5" /></h1>
           <FullRefWithCopy value={decodedName} />
           <p className="text-sm text-text-secondary">{effectiveTotal} tag{effectiveTotal !== 1 ? 's' : ''}{policyFilter !== 'all' ? ` (filtered from ${total})` : ''}</p>
@@ -173,9 +180,9 @@ export default function RepositoryDetailPage() {
             className="mt-1"
           />
         </div>
-        {heldDigestCount > 0 && (
+        {heldCount > 0 && (
           <button onClick={() => setReleasingAll(true)} title="Skip the rest of the cooldown of every held digest. Tags move after a passing scan." className="px-4 py-2 text-sm rounded-lg border border-info/30 text-info hover:bg-info-bg flex items-center gap-2 transition-colors">
-            <LockOpen className="w-4 h-4" /> Release All Held ({heldDigestCount})
+            <LockOpen className="w-4 h-4" /> Release All Held ({heldCount})
           </button>
         )}
         <button onClick={() => setConfirmRescan({ type: 'repo', name: decodedName })} className="px-4 py-2 text-sm rounded-lg border border-warning/30 text-warning hover:bg-warning-bg flex items-center gap-2 transition-colors">
@@ -234,18 +241,26 @@ export default function RepositoryDetailPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2 flex-wrap">
                       {tag.ScanError ? <span className="text-xs text-danger" title={tag.ScanError}>Error</span> : <StatusBadge passed={tag.PolicyPassed} status={tag.PolicyStatus} />}
-                      {isPending && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning-bg text-warning" title="In its cooldown: no attestation until the cooldown is over">
-                          {formatHeld(cooldownDaysLeft(tag.ReleaseAgeSeconds, tag.MinimumReleaseAgeSeconds, tag.LastScanTime))}
+                      {(tag.Held || isPending) && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning-bg text-warning" title="A digest for this tag waits out its cooldown: the tag moves to it after the cooldown and a passing scan">
+                          {formatHeld(tag.Held ? heldDaysLeft(tag.Held.RemainingSeconds) : cooldownDaysLeft(tag.ReleaseAgeSeconds, tag.MinimumReleaseAgeSeconds, tag.LastScanTime))}
                         </span>
                       )}
                       <RuntimeUsageBadge inUse={!!tag.RuntimeUsed} runtime={tag.Runtime} whitelisted={!!tag.Whitelisted} />
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <button onClick={() => setConfirmRescan({ type: 'tag', name: tag.Name })} className="px-3 py-1 text-xs rounded border border-warning/30 text-warning hover:bg-warning-bg flex items-center gap-1 transition-colors">
-                      <RefreshCw className="w-3 h-3" /> Rescan
-                    </button>
+                    {/* Below sm the buttons show their icon only and stack, so the column stays narrow. */}
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
+                      {tag.Held && (
+                        <button onClick={() => setReleaseTag(tag)} title="Release held: skip the rest of the cooldown" aria-label={`Release held tag ${tag.Name}`} className="px-2 sm:px-3 py-1 text-xs rounded border border-info/30 text-info hover:bg-info-bg flex items-center gap-1 transition-colors">
+                          <LockOpen className="w-3 h-3" /><span className="hidden sm:inline">Release</span>
+                        </button>
+                      )}
+                      <button onClick={() => setConfirmRescan({ type: 'tag', name: tag.Name })} title="Rescan" aria-label={`Rescan tag ${tag.Name}`} className="px-2 sm:px-3 py-1 text-xs rounded border border-warning/30 text-warning hover:bg-warning-bg flex items-center gap-1 transition-colors">
+                        <RefreshCw className="w-3 h-3" /><span className="hidden sm:inline">Rescan</span>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -263,6 +278,15 @@ export default function RepositoryDetailPage() {
           itemLabel="tags"
         />
       </div>
+
+      <ReleaseHeldModal
+        open={releaseTag !== null}
+        title="Release held"
+        message={releaseTag ? `Skip the rest of the cooldown of ${releaseTag.Name} (${(releaseTag.Held?.Digest || releaseTag.Digest).slice(0, 19)}…). This is recorded in suppline.yml. The tag still moves only after a passing scan and attestation.` : ''}
+        confirmLabel="Release now"
+        onRelease={releaseTagHeld}
+        onClose={() => setReleaseTag(null)}
+      />
 
       <ReleaseHeldModal
         open={releasingAll}

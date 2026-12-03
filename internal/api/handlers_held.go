@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -185,7 +186,7 @@ type releaseAllHeldRequest struct {
 
 // handleReleaseAllHeld releases every held digest of one repository.
 // @Summary Release all held digests of a repository from their cooldown
-// @Description Writes one cooldown-release per held digest of the repository in a single config edit: digests whose latest scan is pending in its cooldown, and digests the tag runway holds whose cooldown is not over. Each still needs a passing scan and attestation before its tag moves.
+// @Description Writes one cooldown-release per held digest of the repository in a single config edit: the digests HeldCount and the tags' Held field of GET /repositories/{name} report. Each still needs a passing scan and attestation before its tag moves.
 // @Tags Mirror
 // @Accept json
 // @Produce json
@@ -216,10 +217,14 @@ func (s *APIServer) handleReleaseAllHeld(w http.ResponseWriter, r *http.Request)
 		s.respondError(w, http.StatusBadRequest, "a reason is required")
 		return
 	}
-	digests, err := s.heldDigestsOf(r.Context(), repository)
+	held, err := s.heldInRepository(r.Context(), repository)
 	if err != nil {
 		s.respondError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	digests := make([]string, 0, len(held))
+	for _, entry := range held {
+		digests = append(digests, entry.Digest)
 	}
 	if len(digests) == 0 {
 		s.respondError(w, http.StatusNotFound, "nothing is held in "+repository)
@@ -255,19 +260,44 @@ func (s *APIServer) handleReleaseAllHeld(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// heldDigestsOf lists the digests of repository a release can still speed up:
-// current scans that are pending in their cooldown, and digests the tag runway
-// holds whose cooldown is not over and not yet released. A digest held because
-// it fails policy is left out: a release cannot move it.
-func (s *APIServer) heldDigestsOf(ctx context.Context, repository string) ([]string, error) {
-	seen := map[string]struct{}{}
-	var digests []string
-	add := func(digest string) {
-		if _, ok := seen[digest]; ok || !strings.HasPrefix(digest, "sha256:") {
+// heldDigest is a digest a cooldown release can still speed up, with the tags
+// it is held for.
+type heldDigest struct {
+	Digest           string
+	Tags             []string
+	RemainingSeconds *int64
+}
+
+// heldInRepository lists the digests of repository a release can still speed
+// up. It makes no difference whether the tag is new or the digest is an update
+// behind an existing tag:
+//   - a current scan pending in its cooldown (the tag's own digest), and
+//   - a digest the tag runway holds whose cooldown is not over and not released
+//     (an update the runway keeps off its tags).
+//
+// A digest held because it fails policy is left out: a release cannot move it.
+func (s *APIServer) heldInRepository(ctx context.Context, repository string) ([]heldDigest, error) {
+	now := time.Now()
+	byDigest := map[string]*heldDigest{}
+	var order []string
+	add := func(digest string, tags []string, remaining *int64) {
+		if !strings.HasPrefix(digest, "sha256:") {
 			return
 		}
-		seen[digest] = struct{}{}
-		digests = append(digests, digest)
+		entry, ok := byDigest[digest]
+		if !ok {
+			entry = &heldDigest{Digest: digest, RemainingSeconds: remaining}
+			byDigest[digest] = entry
+			order = append(order, digest)
+		}
+		for _, tag := range tags {
+			if tag != "" && !slices.Contains(entry.Tags, tag) {
+				entry.Tags = append(entry.Tags, tag)
+			}
+		}
+		if entry.RemainingSeconds == nil {
+			entry.RemainingSeconds = remaining
+		}
 	}
 	scans, err := s.stateStore.ListScans(ctx, statestore.ScanFilter{Repository: repository, PolicyStatus: "pending"})
 	if err != nil {
@@ -275,18 +305,64 @@ func (s *APIServer) heldDigestsOf(ctx context.Context, repository string) ([]str
 	}
 	for _, scan := range scans {
 		// The store filter is a substring match.
-		if strings.EqualFold(scan.Repository, repository) {
-			add(scan.Digest)
+		if !strings.EqualFold(scan.Repository, repository) {
+			continue
 		}
+		var remaining *int64
+		if scan.MinimumReleaseAgeSeconds > 0 {
+			left := scan.MinimumReleaseAgeSeconds - scan.ReleaseAgeSeconds - max(now.Unix()-scan.CreatedAt, 0)
+			if left <= 0 {
+				continue // the cooldown is over; the next scan attests it
+			}
+			remaining = &left
+		}
+		add(scan.Digest, []string{scan.Tag}, remaining)
 	}
 	if s.heldDigests != nil {
-		now := time.Now()
 		for _, held := range s.heldDigests.Held() {
-			if held.Repository != repository || held.Released || held.Cooldown <= 0 || !now.Before(held.FirstSeen.Add(held.Cooldown)) {
+			if held.Repository != repository || held.Released || held.Cooldown <= 0 {
 				continue
 			}
-			add(held.Digest)
+			left := int64(held.FirstSeen.Add(held.Cooldown).Sub(now).Seconds())
+			if left <= 0 {
+				continue
+			}
+			add(held.Digest, held.Tags, &left)
 		}
 	}
-	return digests, nil
+	out := make([]heldDigest, 0, len(order))
+	for _, digest := range order {
+		out = append(out, *byDigest[digest])
+	}
+	return out, nil
+}
+
+// markHeldTags sets Held on the tags of detail that something is held for, and
+// HeldCount for the whole repository. A tag matches by name, or by digest when
+// its own digest is held under another tag name.
+func (s *APIServer) markHeldTags(ctx context.Context, repository string, detail *statestore.RepositoryDetail) {
+	held, err := s.heldInRepository(ctx, repository)
+	if err != nil {
+		s.logger.Warn("cannot list held digests", "repository", repository, "error", err.Error())
+		return
+	}
+	detail.HeldCount = len(held)
+	byTag := map[string]heldDigest{}
+	byDigest := map[string]heldDigest{}
+	for _, entry := range held {
+		byDigest[entry.Digest] = entry
+		for _, tag := range entry.Tags {
+			byTag[tag] = entry
+		}
+	}
+	for i := range detail.Tags {
+		tag := &detail.Tags[i]
+		entry, ok := byTag[tag.Name]
+		if !ok {
+			entry, ok = byDigest[tag.Digest]
+		}
+		if ok {
+			tag.Held = &statestore.HeldTag{Digest: entry.Digest, RemainingSeconds: entry.RemainingSeconds}
+		}
+	}
 }

@@ -1164,6 +1164,7 @@ func (s *APIServer) handleGetRepository(w http.ResponseWriter, r *http.Request) 
 	expr, desc := s.enrichRepositoryPolicy(name)
 	detail.PolicyExpression = expr
 	detail.PolicyDescription = desc
+	s.markHeldTags(r.Context(), name, detail)
 
 	s.respondJSON(w, http.StatusOK, detail)
 }

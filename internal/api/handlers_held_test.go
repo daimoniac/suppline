@@ -255,3 +255,68 @@ sync:
 		t.Errorf("release-all with nothing held: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// repositoryStore serves a fixed tag list for GET /repositories/{name}.
+type repositoryStore struct {
+	pendingScanStore
+	tags []statestore.TagInfo
+}
+
+func (m *repositoryStore) GetRepository(_ context.Context, name string, _ statestore.RepositoryTagFilter) (*statestore.RepositoryDetail, error) {
+	return &statestore.RepositoryDetail{Name: name, Tags: append([]statestore.TagInfo(nil), m.tags...), Total: len(m.tags)}, nil
+}
+
+// A new tag held in its cooldown and an update the runway holds behind an
+// existing tag look the same to the operator: the tag is held.
+func TestRepositoryMarksHeldTags(t *testing.T) {
+	now := time.Now()
+	week := 7 * 24 * time.Hour
+	store := &repositoryStore{
+		pendingScanStore: pendingScanStore{scans: []*statestore.ScanRecord{
+			{Repository: "registry.example.com/nginx", Digest: "sha256:new", Tag: "1.28.0", PolicyStatus: "pending",
+				CreatedAt: now.Unix(), ReleaseAgeSeconds: 3600, MinimumReleaseAgeSeconds: int64(week.Seconds())},
+			{Repository: "registry.example.com/nginx", Digest: "sha256:over", Tag: "1.26.0", PolicyStatus: "pending",
+				CreatedAt: now.Unix(), ReleaseAgeSeconds: int64(week.Seconds()) + 1, MinimumReleaseAgeSeconds: int64(week.Seconds())},
+		}},
+		tags: []statestore.TagInfo{
+			{Name: "1.28.0", Digest: "sha256:new", PolicyStatus: "pending"},
+			{Name: "1.27.4", Digest: "sha256:current", PolicyStatus: "passed"},
+			{Name: "1.27.3", Digest: "sha256:old", PolicyStatus: "passed"},
+			{Name: "1.26.0", Digest: "sha256:over", PolicyStatus: "pending"},
+		},
+	}
+	regsync := &config.RegsyncConfig{Version: 1, Sync: []config.SyncEntry{{Source: "docker.io/nginx", Target: "registry.example.com/nginx", Type: "repository"}}}
+	server := tasksTestServer(t, store, regsync)
+	server.SetHeldDigests(&fakeHeld{held: []runway.HeldDigest{
+		// An update held behind 1.27.4, which still points to sha256:current.
+		{Repository: "registry.example.com/nginx", Digest: "sha256:update", Tags: []string{"1.27.4"}, FirstSeen: now.Add(-time.Hour), Cooldown: week},
+		// An update whose cooldown is over: only a passing scan can move it now.
+		{Repository: "registry.example.com/nginx", Digest: "sha256:failing", Tags: []string{"1.27.3"}, FirstSeen: now.Add(-8 * 24 * time.Hour), Cooldown: week},
+	}})
+
+	rec := httptest.NewRecorder()
+	server.router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/repositories/registry.example.com/nginx", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get repository: %d %s", rec.Code, rec.Body.String())
+	}
+	var detail statestore.RepositoryDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.HeldCount != 2 {
+		t.Errorf("HeldCount = %d, want 2", detail.HeldCount)
+	}
+	want := map[string]string{"1.28.0": "sha256:new", "1.27.4": "sha256:update", "1.27.3": "", "1.26.0": ""}
+	for _, tag := range detail.Tags {
+		got := ""
+		if tag.Held != nil {
+			got = tag.Held.Digest
+			if tag.Held.RemainingSeconds == nil || *tag.Held.RemainingSeconds <= 0 {
+				t.Errorf("%s: remaining = %v, want the cooldown left", tag.Name, tag.Held.RemainingSeconds)
+			}
+		}
+		if got != want[tag.Name] {
+			t.Errorf("%s held = %q, want %q", tag.Name, got, want[tag.Name])
+		}
+	}
+}

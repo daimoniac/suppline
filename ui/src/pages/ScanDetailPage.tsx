@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
-import { formatRelativeTime, formatDate, truncateDigest, copyToClipboard, cooldownDaysLeft, formatHeld, getRuntimeClusterCount, getRuntimeNamespaceEntries, isPast, isReleasableHeld } from '../lib/utils';
+import { formatRelativeTime, formatDate, truncateDigest, copyToClipboard, cooldownDaysLeft, formatHeld, getRuntimeClusterCount, getRuntimeNamespaceEntries, isPast } from '../lib/utils';
 import { scheduleEffectLoad } from '../lib/scheduleEffectLoad';
 import { LoadingState, ErrorState, StatusBadge, SeverityBadge, MaliciousCheckBadge, RepoName, KEVBadge, ReleaseHeldModal } from '../components/ui';
-import type { AppliedVEXStatement, MaliciousCheck, ScanDetail, Vulnerability } from '../lib/api';
+import type { AppliedVEXStatement, HeldTag, MaliciousCheck, ScanDetail, Vulnerability } from '../lib/api';
 import { ArrowLeft, LockOpen, RefreshCw, Copy, CheckCircle, XCircle, ChevronDown, ChevronRight, ExternalLink, Skull } from 'lucide-react';
 
 export default function ScanDetailPage() {
@@ -19,6 +19,7 @@ export default function ScanDetailPage() {
   const [expandedVEXStatements, setExpandedVEXStatements] = useState<Set<number>>(new Set());
   const [rescanning, setRescanning] = useState(false);
   const [releasing, setReleasing] = useState(false);
+  const [held, setHeld] = useState<HeldTag | null>(null);
 
   const isArtifactView = !!name;
 
@@ -28,6 +29,19 @@ export default function ScanDetailPage() {
     try {
       const result = await apiClient.getScanByDigest(digest || '');
       setScan(result);
+      // The server decides what is held for the tag: this digest, or an update
+      // held behind the tag. A failure only hides the release button.
+      const repository = name || result.Repository;
+      let nextHeld: HeldTag | null = null;
+      if (repository && result.Tag) {
+        try {
+          const repo = await apiClient.getRepository(repository, { search: result.Tag, limit: 50 });
+          nextHeld = repo?.Tags?.find(t => t.Name === result.Tag)?.Held ?? null;
+        } catch {
+          nextHeld = null;
+        }
+      }
+      setHeld(nextHeld);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to load scan');
     } finally {
@@ -53,7 +67,7 @@ export default function ScanDetailPage() {
   const releaseHeld = async (reason: string) => {
     if (!scan) return;
     try {
-      const result = await apiClient.releaseCooldown(name || scan.Repository, scan.Digest, reason);
+      const result = await apiClient.releaseCooldown(name || scan.Repository, held?.Digest || scan.Digest, reason);
       toast(result.commit ? `Released; committed ${result.commit.slice(0, 7)}. The tag moves after a passing scan.` : 'Released. The tag moves after a passing scan.', 'success');
       await load();
     } catch (e: unknown) {
@@ -93,15 +107,15 @@ export default function ScanDetailPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <Link to={isArtifactView ? `/repositories/${encodeURIComponent(name || '')}` : '/scans'} className="p-2 rounded-lg border border-border hover:bg-bg-tertiary transition-colors">
           <ArrowLeft className="w-4 h-4" />
         </Link>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0 basis-64">
           <h1 className="text-2xl font-bold">Scan Detail</h1>
           <p className="text-sm text-text-secondary"><RepoName repo={scan.Repository} suffix={scan.Tag ? `:${scan.Tag}` : undefined} /></p>
         </div>
-        {isReleasableHeld(scan.PolicyStatus, scan.ReleaseAgeSeconds, scan.MinimumReleaseAgeSeconds, scan.CreatedAt) && (
+        {held && (
           <button onClick={() => setReleasing(true)} title="Skip the rest of the cooldown. The tag moves after a passing scan." className="px-4 py-2 text-sm rounded-lg border border-info/30 text-info hover:bg-info-bg flex items-center gap-2 transition-colors">
             <LockOpen className="w-4 h-4" /> Release Held
           </button>
@@ -114,7 +128,7 @@ export default function ScanDetailPage() {
       <ReleaseHeldModal
         open={releasing}
         title="Release held"
-        message={`Skip the rest of the cooldown of ${scan.Digest.slice(0, 19)}… in ${name || scan.Repository}. This is recorded in suppline.yml. The tag still moves only after a passing scan and attestation.`}
+        message={`Skip the rest of the cooldown of ${(held?.Digest || scan.Digest).slice(0, 19)}… in ${name || scan.Repository}${scan.Tag ? ` (${scan.Tag})` : ''}. This is recorded in suppline.yml. The tag still moves only after a passing scan and attestation.`}
         confirmLabel="Release now"
         onRelease={releaseHeld}
         onClose={() => setReleasing(false)}

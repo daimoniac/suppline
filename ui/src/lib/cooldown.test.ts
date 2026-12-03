@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { cooldownDaysLeft, formatCooldown, formatHeld, isReleasableHeld } from './utils';
+import { cooldownDaysLeft, formatCooldown, formatHeld, heldDaysLeft } from './utils';
 
 const DAY = 24 * 60 * 60;
 
@@ -31,24 +31,14 @@ describe('cooldown helpers', () => {
   });
 });
 
-describe('isReleasableHeld', () => {
-  const now = Date.now() / 1000;
-  const week = 7 * 24 * 3600;
-
-  it('is true for a pending scan with cooldown left', () => {
-    expect(isReleasableHeld('pending', 2 * 24 * 3600, week, now)).toBe(true);
+describe('heldDaysLeft', () => {
+  it('rounds the remaining cooldown up to days', () => {
+    expect(heldDaysLeft(36 * 3600)).toBe(2);
+    expect(heldDaysLeft(3600)).toBe(1);
   });
 
-  it('is false once the cooldown is over', () => {
-    expect(isReleasableHeld('pending', 8 * 24 * 3600, week, now)).toBe(false);
-  });
-
-  it('is true for a pending scan with unknown remaining time', () => {
-    expect(isReleasableHeld('pending', undefined, undefined, now)).toBe(true);
-  });
-
-  it('is false for scans that are not pending', () => {
-    expect(isReleasableHeld('passed', 2 * 24 * 3600, week, now)).toBe(false);
-    expect(isReleasableHeld('failed', 2 * 24 * 3600, week, now)).toBe(false);
+  it('is 0 once the cooldown is over and null when unknown', () => {
+    expect(heldDaysLeft(0)).toBe(0);
+    expect(heldDaysLeft(undefined)).toBeNull();
   });
 });

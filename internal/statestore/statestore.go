@@ -255,6 +255,17 @@ type RepositoryDetail struct {
 	// (not persisted). Empty when no policy is configured for the repository.
 	PolicyExpression  string `json:",omitempty"`
 	PolicyDescription string `json:",omitempty"`
+	// HeldCount is the number of digests of the repository a cooldown release
+	// can still speed up, across all tags (not only this page). Filled by the API.
+	HeldCount int `json:",omitempty"`
+}
+
+// HeldTag says that a digest for a tag waits out its cooldown: the tag's own
+// digest, or an update the tag runway holds behind the tag. Filled by the API.
+type HeldTag struct {
+	Digest string
+	// RemainingSeconds is the cooldown left; nil when unknown.
+	RemainingSeconds *int64 `json:",omitempty"`
 }
 
 // TagInfo represents a tag within a repository
@@ -274,6 +285,9 @@ type TagInfo struct {
 	RuntimeUsed              bool
 	Runtime                  RuntimeInventory
 	Whitelisted              bool
+	// Held is set when a digest for this tag waits out its cooldown and a
+	// release can move it. Nil otherwise.
+	Held *HeldTag `json:",omitempty"`
 }
 
 // TagRef represents a repository+tag combination pointing to a digest

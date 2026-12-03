@@ -676,6 +676,15 @@ export interface RepositoryTag {
   RuntimeUsed?: boolean;
   Runtime?: RuntimeInventory;
   Whitelisted?: boolean;
+  /** Set when a digest for this tag waits out its cooldown and a release can move it:
+   *  the tag's own digest or an update held behind the tag. */
+  Held?: HeldTag;
+}
+
+export interface HeldTag {
+  Digest: string;
+  /** Cooldown left; absent when unknown. */
+  RemainingSeconds?: number;
 }
 
 export interface RepositoryDetailResponse {
@@ -684,6 +693,8 @@ export interface RepositoryDetailResponse {
   Total: number;
   PolicyExpression?: string;
   PolicyDescription?: string;
+  /** Held digests of the whole repository, which Release All Held releases. */
+  HeldCount?: number;
 }
 
 export interface RepositoryVEXInfo {
