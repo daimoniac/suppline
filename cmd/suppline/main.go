@@ -115,6 +115,10 @@ func run() error {
 
 	logger.Debug("parsing regsync configuration",
 		"path", cfg.RegsyncPath)
+	loadedConfig, err := configreload.Fingerprint(cfg.RegsyncPath)
+	if err != nil {
+		return fmt.Errorf("failed to read regsync config: %w", err)
+	}
 	regsyncCfg, err := config.ParseRegsync(cfg.RegsyncPath)
 	if err != nil {
 		return fmt.Errorf("failed to parse regsync config: %w", err)
@@ -510,7 +514,7 @@ func run() error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			configreload.Run(ctx, logger, cfg.RegsyncPath, configreload.Interval, func(parsed *config.RegsyncConfig) {
+			configreload.Run(ctx, logger, cfg.RegsyncPath, configreload.Interval, loadedConfig, func(parsed *config.RegsyncConfig) {
 				changed := repositoryPolicies.Replace(parsed)
 				logger.Info("reloaded suppline config", "path", cfg.RegsyncPath, "repositories_changed", len(changed))
 				queued, err := scanEnqueuer.RequeueRepositories(ctx, changed)
