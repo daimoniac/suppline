@@ -338,6 +338,8 @@ func notTriagedReason(skip triage.Skip, hasSkip bool) string {
 			return "Skipped because the daily token budget ran out before this CVE."
 		case triage.SkipNotInScans:
 			return "Skipped because the CVE is no longer in the current scans of this repository."
+		case triage.SkipRunningNotScanned:
+			return "Waiting for a scan of the running image. It is triaged once that scan reports the CVE."
 		case triage.SkipNotInUse:
 			return "Skipped because triage only looks at repositories that are running."
 		case triage.SkipExempt:

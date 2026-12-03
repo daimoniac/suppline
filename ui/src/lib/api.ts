@@ -867,7 +867,7 @@ export interface TriageRepositoryCVE {
   Detail?: string;
   ExpiresAt?: number;
   Reason: string;
-  ReasonCode?: 'exempt' | 'not_in_use' | 'not_in_scans' | 'cached' | 'budget';
+  ReasonCode?: 'exempt' | 'not_in_use' | 'not_in_scans' | 'running_not_scanned' | 'cached' | 'budget';
   ReasonAt?: number;
   Run?: TriageRun;
 }

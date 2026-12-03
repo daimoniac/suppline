@@ -167,7 +167,7 @@ func TestResolveJobsLoadsFindingsListScansOmits(t *testing.T) {
 			}}}},
 		},
 	}
-	jobs, err := svc.resolveJobs(context.Background(), []Job{{Repository: "app", CVEID: "CVE-1"}})
+	jobs, _, err := svc.resolveJobs(context.Background(), []Job{{Repository: "app", CVEID: "CVE-1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,5 +183,74 @@ func TestResolveJobsLoadsFindingsListScansOmits(t *testing.T) {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("cve prompt is missing %q:\n%s", want, prompt)
 		}
+	}
+}
+
+// internal-1, 2026-12-03: discovery scanned idle tags of a new repository first.
+// Their failures queued triage before the running digest had a scan, and the
+// UI said the CVE was "no longer in the current scans".
+func TestResolveJobsSaysWhenNoRunningDigestIsScanned(t *testing.T) {
+	idle := &statestore.ScanRecord{
+		Repository:            "app",
+		Digest:                "sha256:idle",
+		Tag:                   "sha-1",
+		PolicyFailureFindings: []types.PolicyFailureFinding{{CVEID: "CVE-1", PackageName: "form-data"}},
+	}
+	svc := &Service{settings: Settings{OnlyInUse: true}, scans: findingsOnlyStore{list: []*statestore.ScanRecord{idle}}}
+
+	jobs, code, err := svc.resolveJobs(context.Background(), []Job{{Repository: "app", CVEID: "CVE-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 0 || code != SkipRunningNotScanned {
+		t.Fatalf("jobs = %+v, code = %q; want none and %q", jobs, code, SkipRunningNotScanned)
+	}
+
+	// Once the running digest is scanned but does not report the CVE, it is gone.
+	running := &statestore.ScanRecord{Repository: "app", Digest: "sha256:run", Tag: "sha-2", RuntimeUsed: true}
+	svc.scans = findingsOnlyStore{list: []*statestore.ScanRecord{idle, running}}
+	jobs, code, err = svc.resolveJobs(context.Background(), []Job{{Repository: "app", CVEID: "CVE-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 0 || code != SkipNotInScans {
+		t.Fatalf("jobs = %+v, code = %q; want none and %q", jobs, code, SkipNotInScans)
+	}
+}
+
+// A failure that arrives while the same repository and CVE is pending runs once
+// more after the pending job, which may have read the scans before it.
+func TestEnqueueRerunsAFailureThatArrivesWhilePending(t *testing.T) {
+	svc := &Service{jobs: make(chan Job, 4), pending: map[string]ActiveJob{}}
+
+	if !svc.enqueue(Job{Repository: "app", CVEID: "CVE-1", ImageRef: "app:sha-1"}) {
+		t.Fatal("first enqueue rejected")
+	}
+	first := <-svc.jobs
+	// Already queued as far as callers are concerned, but remembered for a rerun.
+	if svc.enqueue(Job{Repository: "app", CVEID: "CVE-1", ImageRef: "app:sha-2"}) {
+		t.Fatal("second enqueue for a pending job reported a new queue entry")
+	}
+	svc.enqueue(Job{Repository: "app", CVEID: "CVE-1", ImageRef: "app:sha-3", Force: true})
+	if len(svc.jobs) != 0 {
+		t.Fatalf("queued %d jobs while one is pending, want 0", len(svc.jobs))
+	}
+
+	svc.finish(first)
+	if len(svc.jobs) != 1 {
+		t.Fatalf("after finish %d jobs queued, want 1 rerun", len(svc.jobs))
+	}
+	rerun := <-svc.jobs
+	if rerun.ImageRef != "app:sha-3" || !rerun.Force {
+		t.Errorf("rerun = %+v, want the newest failure, forced", rerun)
+	}
+	// A second finish of the old job must not drop the rerun's pending entry.
+	svc.finish(first)
+	if svc.Pending() != 1 {
+		t.Errorf("pending = %d, want the rerun", svc.Pending())
+	}
+	svc.finish(rerun)
+	if svc.Pending() != 0 || len(svc.jobs) != 0 {
+		t.Errorf("after the rerun pending = %d, queued = %d; want 0, 0", svc.Pending(), len(svc.jobs))
 	}
 }

@@ -10,6 +10,9 @@ const (
 	SkipNotInUse = "not_in_use"
 	// SkipNotInScans: the CVE is no longer in any current scan of the repository.
 	SkipNotInScans = "not_in_scans"
+	// SkipRunningNotScanned: only_in_use is on and no digest the clusters run
+	// has a scan yet. The scan of the running image queues the CVE again.
+	SkipRunningNotScanned = "running_not_scanned"
 	// SkipCached: the last run is still valid for the same commits and packages.
 	SkipCached = "cached"
 	// SkipBudget: the daily token budget stopped the session before this CVE.

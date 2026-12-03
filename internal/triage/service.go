@@ -47,6 +47,10 @@ type Service struct {
 	// lastTicket numbers accepted jobs, so a late finish of an older job
 	// does not remove a newer pending entry for the same key.
 	lastTicket uint64
+	// rerun holds a job that arrived while the same repository and CVE was
+	// pending. The pending job may already have looked at older scans, so the
+	// newer failure runs once more after it finishes. Guarded by pendingMu.
+	rerun map[string]Job
 
 	skips  map[string]Skip
 	skipMu sync.Mutex
@@ -486,7 +490,17 @@ func (s *Service) enqueue(job Job) bool {
 	}
 	s.pendingMu.Lock()
 	if _, exists := s.pending[job.key()]; exists {
+		// Run it again once the pending job is done, instead of dropping the
+		// newer failure: the pending job may already have read older scans.
+		if s.rerun == nil {
+			s.rerun = map[string]Job{}
+		}
+		if earlier, ok := s.rerun[job.key()]; ok && earlier.Force {
+			job.Force = true
+		}
+		s.rerun[job.key()] = job
 		s.pendingMu.Unlock()
+		// Not a new queue entry: callers count it as already queued.
 		return false
 	}
 	s.lastTicket++
@@ -508,10 +522,17 @@ func (s *Service) enqueue(job Job) bool {
 // it only removes the entry the job itself added.
 func (s *Service) finish(job Job) {
 	s.pendingMu.Lock()
+	var next Job
+	again := false
 	if current, ok := s.pending[job.key()]; ok && current.ticket == job.ticket {
 		delete(s.pending, job.key())
+		next, again = s.rerun[job.key()]
+		delete(s.rerun, job.key())
 	}
 	s.pendingMu.Unlock()
+	if again {
+		s.enqueue(next)
+	}
 }
 
 func (s *Service) sweepLoop(ctx context.Context) {
@@ -645,7 +666,7 @@ func (s *Service) processBatch(ctx context.Context, batch []Job) (retry []Job) {
 				end = len(jobs)
 			}
 			chunk := jobs[start:end]
-			resolved, err := s.resolveJobs(ctx, chunk)
+			resolved, skipCode, err := s.resolveJobs(ctx, chunk)
 			if err != nil && suppErrors.IsTransient(err) {
 				// A switchover or restart: every later chunk would fail the
 				// same way, and recording them would fail too.
@@ -672,8 +693,8 @@ func (s *Service) processBatch(ctx context.Context, batch []Job) (retry []Job) {
 					continue
 				}
 				s.finish(job)
-				s.logger.Debug("triage skipped, cve not in current scans", "repository", job.Repository, "cve", job.CVEID)
-				s.noteSkip(job.Repository, job.CVEID, SkipNotInScans, "")
+				s.logger.Debug("triage skipped", "repository", job.Repository, "cve", job.CVEID, "reason", skipCode)
+				s.noteSkip(job.Repository, job.CVEID, skipCode, "")
 			}
 			s.executeSession(ctx, resolved, checkouts, roots)
 		}
@@ -696,22 +717,28 @@ func groupByRepository(batch []Job) [][]Job {
 	return groups
 }
 
-func (s *Service) resolveJobs(ctx context.Context, jobs []Job) ([]Job, error) {
+// resolveJobs keeps the jobs whose CVE the current scans still report. The
+// skip code says why the others were dropped.
+func (s *Service) resolveJobs(ctx context.Context, jobs []Job) ([]Job, string, error) {
 	if len(jobs) == 0 || s.scans == nil {
-		return jobs, nil
+		return jobs, SkipNotInScans, nil
 	}
 	records, err := s.scans.ListScans(ctx, statestore.ScanFilter{Repository: jobs[0].Repository})
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	skipCode := SkipNotInScans
+	if s.settings.OnlyInUse && !runningDigestScanned(records, jobs[0].Repository) {
+		skipCode = SkipRunningNotScanned
 	}
 	if len(records) == 0 {
 		if jobsHaveFacts(jobs) {
-			return jobs, nil
+			return jobs, skipCode, nil
 		}
-		return nil, nil
+		return nil, skipCode, nil
 	}
 	if err := s.loadFindings(ctx, jobs[0].Repository, records); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	ids := make([]string, 0, len(jobs))
 	flags := make(map[string]Job, len(jobs))
@@ -726,7 +753,19 @@ func (s *Service) resolveJobs(ctx context.Context, jobs []Job) ([]Job, error) {
 		resolved[i].Renewal = src.Renewal
 		resolved[i].ticket = src.ticket
 	}
-	return resolved, nil
+	return resolved, skipCode, nil
+}
+
+// runningDigestScanned reports whether a current scan of repository is of a
+// digest the clusters run.
+func runningDigestScanned(records []*statestore.ScanRecord, repository string) bool {
+	repository = strings.TrimSpace(repository)
+	for _, record := range records {
+		if record != nil && record.RuntimeUsed && strings.TrimSpace(record.Repository) == repository {
+			return true
+		}
+	}
+	return false
 }
 
 // loadFindings fills vulnerability rows that ListScans leaves out.
