@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
-import { formatRelativeTime, formatDate, truncateDigest, copyToClipboard, cooldownDaysLeft, formatHeld, getRuntimeClusterCount, getRuntimeNamespaceEntries, isPast } from '../lib/utils';
+import { formatRelativeTime, formatDate, truncateDigest, copyToClipboard, cooldownDaysLeft, formatHeld, getRuntimeClusterCount, getRuntimeNamespaceEntries, isPast, isReleasableHeld } from '../lib/utils';
 import { scheduleEffectLoad } from '../lib/scheduleEffectLoad';
-import { LoadingState, ErrorState, StatusBadge, SeverityBadge, MaliciousCheckBadge, RepoName, KEVBadge } from '../components/ui';
+import { LoadingState, ErrorState, StatusBadge, SeverityBadge, MaliciousCheckBadge, RepoName, KEVBadge, ReleaseHeldModal } from '../components/ui';
 import type { AppliedVEXStatement, MaliciousCheck, ScanDetail, Vulnerability } from '../lib/api';
-import { ArrowLeft, RefreshCw, Copy, CheckCircle, XCircle, ChevronDown, ChevronRight, ExternalLink, Skull } from 'lucide-react';
+import { ArrowLeft, LockOpen, RefreshCw, Copy, CheckCircle, XCircle, ChevronDown, ChevronRight, ExternalLink, Skull } from 'lucide-react';
 
 export default function ScanDetailPage() {
   const { digest, name } = useParams<{ digest: string; name?: string }>();
@@ -18,6 +18,7 @@ export default function ScanDetailPage() {
   const [expandedSeverities, setExpandedSeverities] = useState<Set<string>>(new Set());
   const [expandedVEXStatements, setExpandedVEXStatements] = useState<Set<number>>(new Set());
   const [rescanning, setRescanning] = useState(false);
+  const [releasing, setReleasing] = useState(false);
 
   const isArtifactView = !!name;
 
@@ -46,6 +47,18 @@ export default function ScanDetailPage() {
       toast(e instanceof Error ? e.message : 'Failed', 'error');
     } finally {
       setRescanning(false);
+    }
+  };
+
+  const releaseHeld = async (reason: string) => {
+    if (!scan) return;
+    try {
+      const result = await apiClient.releaseCooldown(name || scan.Repository, scan.Digest, reason);
+      toast(result.commit ? `Released; committed ${result.commit.slice(0, 7)}. The tag moves after a passing scan.` : 'Released. The tag moves after a passing scan.', 'success');
+      await load();
+    } catch (e: unknown) {
+      toast(e instanceof Error ? e.message : 'Failed to release digest', 'error');
+      throw e;
     }
   };
 
@@ -88,10 +101,24 @@ export default function ScanDetailPage() {
           <h1 className="text-2xl font-bold">Scan Detail</h1>
           <p className="text-sm text-text-secondary"><RepoName repo={scan.Repository} suffix={scan.Tag ? `:${scan.Tag}` : undefined} /></p>
         </div>
+        {isReleasableHeld(scan.PolicyStatus, scan.ReleaseAgeSeconds, scan.MinimumReleaseAgeSeconds, scan.CreatedAt) && (
+          <button onClick={() => setReleasing(true)} title="Skip the rest of the cooldown. The tag moves after a passing scan." className="px-4 py-2 text-sm rounded-lg border border-info/30 text-info hover:bg-info-bg flex items-center gap-2 transition-colors">
+            <LockOpen className="w-4 h-4" /> Release Held
+          </button>
+        )}
         <button onClick={handleRescan} disabled={rescanning} className="px-4 py-2 text-sm rounded-lg border border-warning/30 text-warning hover:bg-warning-bg flex items-center gap-2 disabled:opacity-50 transition-colors">
           <RefreshCw className={`w-4 h-4 ${rescanning ? 'animate-spin' : ''}`} /> {rescanning ? 'Rescanning…' : 'Trigger Rescan'}
         </button>
       </div>
+
+      <ReleaseHeldModal
+        open={releasing}
+        title="Release held"
+        message={`Skip the rest of the cooldown of ${scan.Digest.slice(0, 19)}… in ${name || scan.Repository}. This is recorded in suppline.yml. The tag still moves only after a passing scan and attestation.`}
+        confirmLabel="Release now"
+        onRelease={releaseHeld}
+        onClose={() => setReleasing(false)}
+      />
 
       {/* Image Info */}
       <div className="bg-bg-primary border border-border rounded-xl p-5">

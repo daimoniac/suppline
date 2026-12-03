@@ -354,6 +354,13 @@ export class APIClient {
       body: JSON.stringify({ repository, digest, reason }),
     });
   }
+  /** Releases every digest of the repository that is held in its cooldown, in one config edit. */
+  async releaseAllHeld(repository: string, reason: string): Promise<ConfigEditResult> {
+    return this.request<ConfigEditResult>('/api/v1/mirror/held/release-all', {
+      method: 'POST',
+      body: JSON.stringify({ repository, reason }),
+    });
+  }
   async getMirrorHubDeletions(limit: number, offset: number) {
     const { data, response } = await this.requestWithResponse<MirrorDeletion[]>(
       `/api/v1/mirror/hub-deletions${this.qs({ limit, offset })}`,

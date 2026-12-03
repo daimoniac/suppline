@@ -267,6 +267,7 @@ func (s *APIServer) setupRoutes() {
 	s.router.HandleFunc("/api/v1/mirror", s.authMiddleware(s.handleGetMirror, false))
 	s.router.HandleFunc("/api/v1/mirror/held", s.authMiddleware(s.handleListHeldDigests, false))
 	s.router.HandleFunc("/api/v1/mirror/held/release", s.authMiddleware(s.handleReleaseCooldown, true))
+	s.router.HandleFunc("/api/v1/mirror/held/release-all", s.authMiddleware(s.handleReleaseAllHeld, true))
 	s.router.HandleFunc("/api/v1/mirror/", s.authMiddleware(s.handleMirrorSub, false))
 	s.router.HandleFunc("/api/v1/malicious", s.authMiddleware(s.handleGetMalicious, false))
 	s.router.HandleFunc("/api/v1/kev", s.authMiddleware(s.handleGetKEV, false))

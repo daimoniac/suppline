@@ -18,6 +18,7 @@ import (
 	"github.com/daimoniac/suppline/internal/policy/catalog"
 	"github.com/daimoniac/suppline/internal/queue"
 	"github.com/daimoniac/suppline/internal/runway"
+	"github.com/daimoniac/suppline/internal/statestore"
 )
 
 type fakeHeld struct {
@@ -151,5 +152,106 @@ sync:
 	}
 	if task.Repository != "registry.example.com/nginx" || task.Digest != "sha256:pending" || task.Tag != "latest" || !task.IsRescan {
 		t.Errorf("task = %+v", task)
+	}
+}
+
+// pendingScanStore reports current scans pending in their cooldown.
+type pendingScanStore struct {
+	mockStateStore
+	scans []*statestore.ScanRecord
+}
+
+func (m *pendingScanStore) ListScans(_ context.Context, filter statestore.ScanFilter) ([]*statestore.ScanRecord, error) {
+	var out []*statestore.ScanRecord
+	for _, scan := range m.scans {
+		if strings.Contains(scan.Repository, filter.Repository) && (filter.PolicyStatus == "" || scan.PolicyStatus == filter.PolicyStatus) {
+			out = append(out, scan)
+		}
+	}
+	return out, nil
+}
+
+func TestReleaseAllHeld(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "suppline.yml")
+	if err := os.WriteFile(path, []byte(`version: 1
+defaults:
+  cooldown: 7d
+sync:
+  - source: docker.io/nginx
+    target: registry.example.com/nginx
+    type: repository
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	regsync := &config.RegsyncConfig{
+		Version:  1,
+		Defaults: config.Defaults{Cooldown: "7d"},
+		Sync:     []config.SyncEntry{{Source: "docker.io/nginx", Target: "registry.example.com/nginx", Type: "repository"}},
+	}
+	store := &pendingScanStore{scans: []*statestore.ScanRecord{
+		{Repository: "registry.example.com/nginx", Digest: "sha256:pending", Tag: "1.27.4", PolicyStatus: "pending"},
+		{Repository: "registry.example.com/nginx", Digest: "sha256:both", Tag: "1.27.5", PolicyStatus: "pending"},
+		{Repository: "registry.example.com/nginx", Digest: "sha256:passed", Tag: "1.27.3", PolicyStatus: "passed"},
+		{Repository: "registry.example.com/nginx-old", Digest: "sha256:other", Tag: "1", PolicyStatus: "pending"},
+	}}
+	server := tasksTestServer(t, store, regsync)
+	server.SetConfigEditor(configedit.New(
+		configedit.Target{LocalPath: path, Retention: 10},
+		server.policyCatalog.(*catalog.ConfigCatalog), nil, observability.NewLogger("error"),
+	))
+	now := time.Now()
+	week := 7 * 24 * time.Hour
+	held := &fakeHeld{held: []runway.HeldDigest{
+		{Repository: "registry.example.com/nginx", Digest: "sha256:both", FirstSeen: now.Add(-time.Hour), Cooldown: week},
+		{Repository: "registry.example.com/nginx", Digest: "sha256:runway", FirstSeen: now.Add(-time.Hour), Cooldown: week},
+		{Repository: "registry.example.com/nginx", Digest: "sha256:over", FirstSeen: now.Add(-8 * 24 * time.Hour), Cooldown: week},
+		{Repository: "registry.example.com/nginx", Digest: "sha256:released", FirstSeen: now.Add(-time.Hour), Cooldown: week, Released: true},
+		{Repository: "registry.example.com/redis", Digest: "sha256:elsewhere", FirstSeen: now.Add(-time.Hour), Cooldown: week},
+	}}
+	server.SetHeldDigests(held)
+
+	releaseAll := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/mirror/held/release-all", bytes.NewBufferString(body)))
+		return rec
+	}
+	if rec := releaseAll(`{"repository":"registry.example.com/nginx"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("release-all without reason: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := releaseAll(`{"repository":"registry.example.com/nginx","reason":"CVE hotfix"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("release-all: %d %s", rec.Code, rec.Body.String())
+	}
+	var result ConfigEditResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Updated != 3 {
+		t.Errorf("updated = %d, want 3 (pending, both, runway)", result.Updated)
+	}
+	for _, digest := range []string{"sha256:pending", "sha256:both", "sha256:runway"} {
+		if !server.runningConfig().CooldownReleased("registry.example.com/nginx", digest) {
+			t.Errorf("%s not released in the running configuration", digest)
+		}
+	}
+	for _, digest := range []string{"sha256:passed", "sha256:over", "sha256:other"} {
+		if server.runningConfig().CooldownReleased("registry.example.com/nginx", digest) {
+			t.Errorf("%s released, but it was not held in its cooldown", digest)
+		}
+	}
+	written, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(written), "- digest: "); got != 3 {
+		t.Errorf("file has %d releases, want 3:\n%s", got, written)
+	}
+	if len(held.released) != 3 {
+		t.Errorf("runway releases = %v, want 3", held.released)
+	}
+
+	if rec := releaseAll(`{"repository":"registry.example.com/redis-none","reason":"x"}`); rec.Code != http.StatusNotFound {
+		t.Errorf("release-all with nothing held: %d %s", rec.Code, rec.Body.String())
 	}
 }

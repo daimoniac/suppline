@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -173,4 +175,118 @@ func (s *APIServer) rescanReleased(ctx context.Context, repository, digest strin
 		return
 	}
 	s.logger.Info("queued rescan of released digest", "repository", repository, "digest", digest, "tag", last.Tag)
+}
+
+type releaseAllHeldRequest struct {
+	Repository string `json:"repository"`
+	Reason     string `json:"reason"`
+	Author     string `json:"author,omitempty"`
+}
+
+// handleReleaseAllHeld releases every held digest of one repository.
+// @Summary Release all held digests of a repository from their cooldown
+// @Description Writes one cooldown-release per held digest of the repository in a single config edit: digests whose latest scan is pending in its cooldown, and digests the tag runway holds whose cooldown is not over. Each still needs a passing scan and attestation before its tag moves.
+// @Tags Mirror
+// @Accept json
+// @Produce json
+// @Param request body releaseAllHeldRequest true "Repository to release"
+// @Success 200 {object} ConfigEditResult
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string "Nothing held"
+// @Failure 409 {object} map[string]string
+// @Security BearerAuth
+// @Router /mirror/held/release-all [post]
+func (s *APIServer) handleReleaseAllHeld(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.respondError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req releaseAllHeldRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		s.respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	repository := strings.TrimSpace(req.Repository)
+	reason := strings.TrimSpace(req.Reason)
+	if repository == "" {
+		s.respondError(w, http.StatusBadRequest, "repository is required")
+		return
+	}
+	if reason == "" {
+		s.respondError(w, http.StatusBadRequest, "a reason is required")
+		return
+	}
+	digests, err := s.heldDigestsOf(r.Context(), repository)
+	if err != nil {
+		s.respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if len(digests) == 0 {
+		s.respondError(w, http.StatusNotFound, "nothing is held in "+repository)
+		return
+	}
+	at := time.Now().UTC().Format(time.RFC3339)
+	releases := make([]config.CooldownRelease, 0, len(digests))
+	for _, digest := range digests {
+		releases = append(releases, config.CooldownRelease{Digest: digest, Reason: reason, Author: strings.TrimSpace(req.Author), At: at})
+	}
+	message := "chore(config): release " + strconv.Itoa(len(releases)) + " held digests of " + repository + " from cooldown [skip ci]"
+	s.applyConfigEdit(w, r, message, func(current []byte) ([]byte, int, error) {
+		next := current
+		for _, release := range releases {
+			var err error
+			if next, err = yamledit.AddCooldownRelease(next, repository, release); err != nil {
+				return nil, 0, err
+			}
+		}
+		return next, len(releases), nil
+	}, func(cat *catalog.ConfigCatalog) (int, error) {
+		for _, release := range releases {
+			if _, err := cat.AddCooldownRelease(repository, release); err != nil {
+				return 0, err
+			}
+		}
+		return len(releases), nil
+	}, func() int {
+		for _, release := range releases {
+			s.rescanReleased(r.Context(), repository, release.Digest)
+		}
+		return 0
+	})
+}
+
+// heldDigestsOf lists the digests of repository a release can still speed up:
+// current scans that are pending in their cooldown, and digests the tag runway
+// holds whose cooldown is not over and not yet released. A digest held because
+// it fails policy is left out: a release cannot move it.
+func (s *APIServer) heldDigestsOf(ctx context.Context, repository string) ([]string, error) {
+	seen := map[string]struct{}{}
+	var digests []string
+	add := func(digest string) {
+		if _, ok := seen[digest]; ok || !strings.HasPrefix(digest, "sha256:") {
+			return
+		}
+		seen[digest] = struct{}{}
+		digests = append(digests, digest)
+	}
+	scans, err := s.stateStore.ListScans(ctx, statestore.ScanFilter{Repository: repository, PolicyStatus: "pending"})
+	if err != nil {
+		return nil, fmt.Errorf("list pending scans: %w", err)
+	}
+	for _, scan := range scans {
+		// The store filter is a substring match.
+		if strings.EqualFold(scan.Repository, repository) {
+			add(scan.Digest)
+		}
+	}
+	if s.heldDigests != nil {
+		now := time.Now()
+		for _, held := range s.heldDigests.Held() {
+			if held.Repository != repository || held.Released || held.Cooldown <= 0 || !now.Before(held.FirstSeen.Add(held.Cooldown)) {
+				continue
+			}
+			add(held.Digest)
+		}
+	}
+	return digests, nil
 }

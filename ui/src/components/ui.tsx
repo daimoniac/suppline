@@ -1,6 +1,6 @@
 import { cn, severityColor, copyToClipboard, truncateDigest, getRuntimeClusterCount, getRuntimeClusterNames } from '../lib/utils';
 import { Loader2, AlertCircle, Search, ChevronUp, ChevronDown, Copy, Server, Flame } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { siCodeberg, siDigitalocean, siDocker, siGitea, siGithub, siGitlab, siGooglecloud, siJfrog, siRedhat } from 'simple-icons';
 import { parseImageRef, type RegistryInfo, type RegistryKind } from '../lib/registry';
 import type { KEVInfo, RuntimeInventory } from '../lib/api';
@@ -139,6 +139,56 @@ export function ConfirmModal({ open, title, message, onConfirm, onCancel, childr
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Asks for the reason of a cooldown release and runs it. The reason is
+ * recorded with the release in suppline.yml.
+ */
+export function ReleaseHeldModal({ open, title, message, confirmLabel, onRelease, onClose }: {
+  open: boolean; title: string; message: string; confirmLabel: string;
+  /** Performs the release. A rejection keeps the modal open. */
+  onRelease: (reason: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [releasing, setReleasing] = useState(false);
+  if (!open) return null;
+  const confirm = async () => {
+    if (!reason.trim()) return;
+    setReleasing(true);
+    try {
+      await onRelease(reason.trim());
+      setReason('');
+      onClose();
+    } catch {
+      // The caller reported the error; keep the reason for another try.
+    } finally {
+      setReleasing(false);
+    }
+  };
+  return (
+    <ConfirmModal
+      open
+      title={title}
+      message={message}
+      confirmLabel={releasing ? 'Releasing…' : confirmLabel}
+      confirmDisabled={releasing || !reason.trim()}
+      onConfirm={confirm}
+      onCancel={() => { if (!releasing) onClose(); }}
+    >
+      <label className="block text-xs text-text-secondary mb-1" htmlFor="release-held-reason">Reason</label>
+      <input
+        id="release-held-reason"
+        value={reason}
+        onChange={e => setReason(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') void confirm(); }}
+        placeholder="e.g. CVE-2026-1234 hotfix"
+        autoFocus
+        className="w-full px-3 py-2 bg-bg-primary border border-border rounded-lg text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent/50"
+      />
+    </ConfirmModal>
   );
 }
 
