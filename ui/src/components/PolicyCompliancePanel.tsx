@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { PolicyAgentPromptCard } from './PolicyAgentPromptCard';
 import { PolicyDescriptionText, RepoName } from './ui';
-import type { PolicyInfo, Scan } from '../lib/api';
+import type { PolicyInfo, RunningImage, Scan } from '../lib/api';
 import { runtimeWorkloadLocations, supersededRunningLabel } from '../lib/policyComplianceData';
 import { truncateDigest } from '../lib/utils';
 
@@ -14,6 +14,8 @@ export function PolicyCompliancePanel({
   showCardHeading = true,
   embedded = false,
   onTriageQueued,
+  unscannedRunning = [],
+  unscannedRunningCount = 0,
 }: {
   policyByRepo: Record<string, { failed: number; pending: number }>;
   failedScans: Scan[];
@@ -24,6 +26,9 @@ export function PolicyCompliancePanel({
   /** When true, skip the outer card shell (e.g. inside TaskSection which is already a card). */
   embedded?: boolean;
   onTriageQueued?: () => void;
+  /** Running images with no scan yet. They are neither failing nor compliant. */
+  unscannedRunning?: RunningImage[];
+  unscannedRunningCount?: number;
 }) {
   const topPolicyRepos = Object.entries(policyByRepo)
     .sort((a, b) => (b[1].failed + b[1].pending) - (a[1].failed + a[1].pending))
@@ -46,8 +51,14 @@ export function PolicyCompliancePanel({
     </div>
   ) : null;
 
+  const unscannedNotice = unscannedRunningCount > 0 ? (
+    <UnscannedRunningNotice images={unscannedRunning} count={unscannedRunningCount} />
+  ) : null;
+
   const repoSection =
-    Object.keys(policyByRepo).length === 0 ? (
+    Object.keys(policyByRepo).length === 0 && unscannedRunningCount > 0 ? (
+      unscannedNotice
+    ) : Object.keys(policyByRepo).length === 0 ? (
       <div className={`text-center ${hasVisibleFailures ? 'py-6' : 'py-8'}`}>
         <div className="text-3xl mb-2">🎆</div>
         <h3 className="font-semibold text-accent">All Compliant</h3>
@@ -67,6 +78,7 @@ export function PolicyCompliancePanel({
       <div className="lg:col-span-2 space-y-3 min-w-0">
         {heading}
         {repoSection}
+        {Object.keys(policyByRepo).length > 0 && unscannedNotice}
         <SupersededRunningList scans={supersededRunning} />
       </div>
       <PolicyAgentPromptCard scans={triageScans} onTriageQueued={onTriageQueued} />
@@ -75,6 +87,7 @@ export function PolicyCompliancePanel({
     <>
       {heading}
       {repoSection}
+      {Object.keys(policyByRepo).length > 0 && unscannedNotice}
     </>
   );
 
@@ -166,6 +179,34 @@ export function SupersededRunningList({ scans }: { scans: Scan[] }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+const UNSCANNED_DISPLAY_COUNT = 5;
+
+/** Running images suppline has not scanned yet: not known to pass. */
+export function UnscannedRunningNotice({ images, count }: { images: RunningImage[]; count: number }) {
+  const shown = images.slice(0, UNSCANNED_DISPLAY_COUNT);
+  const more = count - shown.length;
+  return (
+    <div className="rounded-lg border border-warning/30 bg-warning-bg px-4 py-3">
+      <h3 className="text-sm font-semibold text-warning">
+        {count} running image{count === 1 ? '' : 's'} not scanned yet
+      </h3>
+      <p className="text-xs text-text-secondary mt-1">
+        A cluster runs {count === 1 ? 'it' : 'them'}, but suppline has no scan, so {count === 1 ? 'it is' : 'they are'} not known to pass policy. Scans of new repositories are queued; this clears once they ran.
+      </p>
+      <ul className="mt-2 space-y-1">
+        {shown.map(image => (
+          <li key={`${image.Repository}@${image.Digest || image.Tag}`} className="text-xs text-text-primary min-w-0 break-all">
+            <Link className="hover:underline" to={`/repositories/${encodeURIComponent(image.Repository)}`}>
+              <RepoName repo={image.Repository} suffix={image.Tag ? `:${image.Tag}` : undefined} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p className="text-xs text-text-muted mt-1">and {more} more</p>}
     </div>
   );
 }

@@ -1066,3 +1066,104 @@ func splitWorkloadNames(stored string) []string {
 	}
 	return mergeWorkloadNames(nil, strings.Split(stored, ","))
 }
+
+// RunningImage is an image a cluster currently runs.
+type RunningImage struct {
+	Repository string
+	Tag        string
+	Digest     string // empty when the cluster reported no digest
+}
+
+// ListRunningUnscanned returns the images clusters currently run in the given
+// repositories for which suppline has no scan: no artifact of that repository
+// with the digest, or, when the cluster reported no digest, with the tag. One
+// entry per repository and digest (or tag). Repository names are matched after
+// NormalizeRepositoryRef, so docker.io/x/y and x/y are the same.
+func (s *Store) ListRunningUnscanned(ctx context.Context, repositories []string) ([]RunningImage, error) {
+	configured := make(map[string]string, len(repositories))
+	for _, repository := range repositories {
+		if key := normalizeRepositoryRef(repository); key != "" {
+			configured[key] = repository
+		}
+	}
+	if len(configured) == 0 {
+		return nil, nil
+	}
+
+	scannedDigests := map[string]struct{}{}
+	scannedTags := map[string]struct{}{}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT r.name, a.digest, COALESCE(a.tag, '')
+		FROM artifacts a
+		JOIN repositories r ON r.id = a.repository_id
+		WHERE a.last_scan_id IS NOT NULL
+	`)
+	if err != nil {
+		return nil, errors.NewTransientf("failed to query scanned artifacts: %w", err)
+	}
+	for rows.Next() {
+		var name, digest, tag string
+		if err := rows.Scan(&name, &digest, &tag); err != nil {
+			_ = rows.Close()
+			return nil, errors.NewTransientf("failed to scan artifact row: %w", err)
+		}
+		key := normalizeRepositoryRef(name)
+		scannedDigests[key+"@"+digest] = struct{}{}
+		if tag != "" {
+			scannedTags[key+":"+tag] = struct{}{}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, errors.NewTransientf("error iterating scanned artifacts: %w", err)
+	}
+	_ = rows.Close()
+
+	rows, err = s.db.QueryContext(ctx, `
+		SELECT ci.image_ref, COALESCE(ci.tag, ''), COALESCE(ci.digest, '')
+		FROM cluster_images_seen ci
+		JOIN clusters c ON c.id = ci.cluster_id
+		WHERE ci.last_seen_at >= COALESCE(c.last_reported_at, 0)
+	`)
+	if err != nil {
+		return nil, errors.NewTransientf("failed to query running images: %w", err)
+	}
+	defer rows.Close()
+	seen := map[string]struct{}{}
+	var out []RunningImage
+	for rows.Next() {
+		var imageRef, tag, digest string
+		if err := rows.Scan(&imageRef, &tag, &digest); err != nil {
+			return nil, errors.NewTransientf("failed to scan running image row: %w", err)
+		}
+		key := normalizeRepositoryRef(imageRef)
+		repository, ok := configured[key]
+		if !ok {
+			continue
+		}
+		id := key + ":" + tag
+		if digest != "" {
+			id = key + "@" + digest
+			if _, scanned := scannedDigests[id]; scanned {
+				continue
+			}
+		} else if _, scanned := scannedTags[id]; scanned {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, RunningImage{Repository: repository, Tag: tag, Digest: digest})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.NewTransientf("error iterating running images: %w", err)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Repository != out[j].Repository {
+			return out[i].Repository < out[j].Repository
+		}
+		return out[i].Tag < out[j].Tag
+	})
+	return out, nil
+}

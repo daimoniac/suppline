@@ -1712,6 +1712,19 @@ type CoverageResponse struct {
 	InUseDigestCount      int                         `json:"InUseDigestCount"`
 	StaleAfterSeconds     int64                       `json:"StaleAfterSeconds"`
 	StaleClusterCount     int                         `json:"StaleClusterCount"`
+	// UnscannedInUseCount counts images clusters run in configured repositories
+	// that suppline has not scanned yet. A policy view without them would call
+	// the running set compliant while it was never checked.
+	UnscannedInUseCount int `json:"UnscannedInUseCount"`
+	// UnscannedInUse lists the first of them (at most unscannedInUseLimit).
+	UnscannedInUse []statestore.RunningImage `json:"UnscannedInUse"`
+}
+
+const unscannedInUseLimit = 50
+
+// runningUnscannedLister finds running images that have no scan.
+type runningUnscannedLister interface {
+	ListRunningUnscanned(ctx context.Context, repositories []string) ([]statestore.RunningImage, error)
 }
 
 const defaultClusterStaleAfter = 24 * time.Hour
@@ -1773,7 +1786,27 @@ func (s *APIServer) handleGetCoverage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	unscanned := []statestore.RunningImage{}
+	if lister, ok := s.stateStore.(runningUnscannedLister); ok {
+		if cfg := s.runningConfig(); cfg != nil {
+			found, err := lister.ListRunningUnscanned(r.Context(), cfg.GetTargetRepositories())
+			if err != nil {
+				s.respondStoreError(w, err, fmt.Sprintf("Failed to list unscanned running images: %v", err))
+				return
+			}
+			if found != nil {
+				unscanned = found
+			}
+		}
+	}
+	unscannedCount := len(unscanned)
+	if len(unscanned) > unscannedInUseLimit {
+		unscanned = unscanned[:unscannedInUseLimit]
+	}
+
 	s.respondJSON(w, http.StatusOK, CoverageResponse{
+		UnscannedInUseCount:   unscannedCount,
+		UnscannedInUse:        unscanned,
 		Clusters:              clusters,
 		DueForRescanCount:     dueCount,
 		RescanIntervalSeconds: int64(rescanInterval.Seconds()),

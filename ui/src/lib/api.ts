@@ -923,6 +923,17 @@ export interface CoverageResponse {
   InUseDigestCount: number;
   StaleAfterSeconds: number;
   StaleClusterCount: number;
+  /** Images clusters run in configured repositories that have no scan yet. */
+  UnscannedInUseCount?: number;
+  /** The first of them (the server caps the list). */
+  UnscannedInUse?: RunningImage[];
+}
+
+export interface RunningImage {
+  Repository: string;
+  Tag: string;
+  /** Empty when the cluster reported no digest. */
+  Digest: string;
 }
 
 export interface KubernetesClusterImageSummary {

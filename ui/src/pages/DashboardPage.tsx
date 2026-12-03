@@ -161,6 +161,8 @@ export default function DashboardPage() {
   if (!data) return null;
 
   const clusters = data.coverage.Clusters ?? [];
+  // Running images are part of every image usage view except "not in use".
+  const showsRunning = inUseRequestParams?.in_use_mode !== 'not_in_use';
   const staleAfter = data.coverage.StaleAfterSeconds || 24 * 60 * 60;
   const staleClusters = data.staleClusters;
 
@@ -287,6 +289,8 @@ export default function DashboardPage() {
         policyByRepo={data.policy.policyByRepo}
         failedScans={data.policy.failedScans}
         defaultPolicy={data.defaultPolicy}
+        unscannedRunning={showsRunning ? data.coverage.UnscannedInUse ?? [] : []}
+        unscannedRunningCount={showsRunning ? data.coverage.UnscannedInUseCount ?? 0 : 0}
       />
 
       <div className="bg-bg-primary border border-border rounded-xl p-5 space-y-4">
