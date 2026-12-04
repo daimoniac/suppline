@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"sort"
 
 	"github.com/daimoniac/suppline/internal/statestore"
@@ -27,6 +26,10 @@ func (s *APIServer) addVEXExpiryFacts(ctx context.Context, entries []VEXExpiryTa
 	reports := map[string]map[string][]taggedScan{}
 	kev := map[string]bool{}
 	runs := s.latestRunsByPair(ctx)
+	cvesByRepository := map[string][]string{}
+	for _, entry := range entries {
+		cvesByRepository[entry.Repository] = append(cvesByRepository[entry.Repository], entry.CVEID)
+	}
 	for i := range entries {
 		entry := &entries[i]
 		if _, ok := editable[entry.Repository]; !ok {
@@ -35,7 +38,7 @@ func (s *APIServer) addVEXExpiryFacts(ctx context.Context, entries []VEXExpiryTa
 		entry.Editable = editable[entry.Repository][entry.CVEID+"\n"+entry.Source]
 
 		if _, ok := reports[entry.Repository]; !ok {
-			reports[entry.Repository] = s.cveReportsByTag(ctx, entry.Repository)
+			reports[entry.Repository] = s.cveReportsByTag(ctx, entry.Repository, cvesByRepository[entry.Repository])
 		}
 		entry.InScans, entry.AffectedTags, entry.FixedTag = cveTagFacts(reports[entry.Repository], entry.CVEID)
 
@@ -92,15 +95,38 @@ type taggedScan struct {
 	Reports bool
 }
 
-// cveReportsByTag returns, per CVE, every scanned tag of repository and
-// whether that tag's latest scan reports the CVE. A CVE counts as reported
-// when it is a finding, a policy failure, or an applied exemption: an
-// exempted CVE can be filtered out of the findings by the scanner.
-func (s *APIServer) cveReportsByTag(ctx context.Context, repository string) map[string][]taggedScan {
+// cveReportsByTag returns, for each of cves, every scanned tag of repository
+// and whether that tag's latest scan reports the CVE. A CVE counts as reported
+// when it is a finding, a policy failure, or an applied exemption: an exempted
+// CVE can be filtered out of the findings by the scanner.
+//
+// Findings are looked up for the given CVEs only, in one query. Loading every
+// scan's full findings took seconds for repositories with large images.
+func (s *APIServer) cveReportsByTag(ctx context.Context, repository string, cves []string) map[string][]taggedScan {
+	wanted := map[string]bool{}
+	for _, cve := range cves {
+		wanted[cve] = true
+	}
 	scans, err := s.stateStore.ListScans(ctx, statestore.ScanFilter{Repository: repository, IncludeExemptions: true})
 	if err != nil {
 		s.logger.Warn("vex expiry list scans", "repository", repository, "error", err)
 		return nil
+	}
+	findings, err := s.stateStore.QueryVulnerabilitiesByCVEIDs(ctx, statestore.VulnFilter{Repository: repository}, cves)
+	if err != nil {
+		s.logger.Warn("vex expiry load findings", "repository", repository, "error", err)
+		return nil
+	}
+	// The store filter is a substring match; keep the repository's own rows.
+	findingsByDigest := map[string]map[string]bool{}
+	for _, finding := range findings {
+		if finding == nil || finding.Repository != repository {
+			continue
+		}
+		if findingsByDigest[finding.Digest] == nil {
+			findingsByDigest[finding.Digest] = map[string]bool{}
+		}
+		findingsByDigest[finding.Digest][finding.CVEID] = true
 	}
 	type tagFacts struct {
 		builtAt int64
@@ -118,24 +144,23 @@ func (s *APIServer) cveReportsByTag(ctx context.Context, repository string) map[
 		if prev, ok := byTag[scan.Tag]; ok && prev.builtAt >= facts.builtAt {
 			continue
 		}
-		vulns := scan.Vulnerabilities
-		if len(vulns) == 0 && scan.Digest != "" {
-			full, err := s.stateStore.GetLastRepositoryScan(ctx, repository, scan.Digest)
-			if err != nil && !errors.Is(err, statestore.ErrScanNotFound) {
-				s.logger.Warn("vex expiry load findings", "repository", repository, "digest", scan.Digest, "error", err)
-			}
-			if full != nil {
-				vulns = full.Vulnerabilities
-			}
+		for cve := range findingsByDigest[scan.Digest] {
+			facts.cves[cve] = true
 		}
-		for _, vuln := range vulns {
-			facts.cves[vuln.CVEID] = true
+		for _, vuln := range scan.Vulnerabilities {
+			if wanted[vuln.CVEID] {
+				facts.cves[vuln.CVEID] = true
+			}
 		}
 		for _, finding := range scan.PolicyFailureFindings {
-			facts.cves[finding.CVEID] = true
+			if wanted[finding.CVEID] {
+				facts.cves[finding.CVEID] = true
+			}
 		}
 		for _, applied := range scan.AppliedVEXStatements {
-			facts.cves[applied.CVEID] = true
+			if wanted[applied.CVEID] {
+				facts.cves[applied.CVEID] = true
+			}
 		}
 		byTag[scan.Tag] = facts
 	}
