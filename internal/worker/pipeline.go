@@ -825,6 +825,15 @@ func (p *Pipeline) reconcileStoredTags(ctx context.Context, task *queue.ScanTask
 		if checkErr != nil {
 			return checkErr
 		}
+		if stale {
+			// A cluster still running the digest under a tag the registry
+			// lost keeps the binding: the scan renews its attestation.
+			inUse, err := p.digestInUse(ctx, repository, digest)
+			if err != nil {
+				return err
+			}
+			stale = !inUse
+		}
 		if !stale {
 			validTags[tag] = struct{}{}
 			continue
@@ -847,6 +856,21 @@ func (p *Pipeline) reconcileStoredTags(ctx context.Context, task *queue.ScanTask
 	}
 
 	return p.retargetTaskTag(ctx, task, repository, digest, validTags)
+}
+
+// digestInUse reports whether cluster inventory runs repository@digest.
+func (p *Pipeline) digestInUse(ctx context.Context, repository, digest string) (bool, error) {
+	checker, ok := p.worker.stateStore.(interface {
+		DigestInUse(ctx context.Context, repository, digest string) (bool, error)
+	})
+	if !ok {
+		return false, nil
+	}
+	used, err := checker.DigestInUse(ctx, repository, digest)
+	if err != nil {
+		return false, fmt.Errorf("failed to check cluster use of digest: %w", err)
+	}
+	return used, nil
 }
 
 func (p *Pipeline) isHeld(repository, digest string) bool {
@@ -905,6 +929,18 @@ func (p *Pipeline) retargetTaskTag(ctx context.Context, task *queue.ScanTask, re
 		// digest is attested, so the scan keeps it.
 		if p.isHeld(repository, digest) {
 			return nil
+		}
+		// A cluster runs the digest under this tag, for example a digest a
+		// Helm chart pins that was never this tag's head here. The scan
+		// records it under the cluster's tag so it gets attested.
+		if len(validStoredTags) == 0 {
+			inUse, err := p.digestInUse(ctx, repository, digest)
+			if err != nil {
+				return err
+			}
+			if inUse {
+				return nil
+			}
 		}
 	}
 

@@ -173,3 +173,38 @@ func (s *Store) releaseUnusedSuperseded(ctx context.Context, repository string, 
 	}
 	return nil
 }
+
+// DigestInUse reports whether a cluster's latest inventory report runs
+// repository@digest. A digest reported under another repository does not
+// count: each mirror needs its own attestation.
+func (s *Store) DigestInUse(ctx context.Context, repository, digest string) (bool, error) {
+	repository = normalizeRepositoryRef(repository)
+	digest = strings.TrimSpace(digest)
+	if repository == "" || digest == "" {
+		return false, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT ci.image_ref
+		FROM cluster_images_seen ci
+		JOIN clusters c ON c.id = ci.cluster_id
+		WHERE ci.digest = ?
+		  AND ci.last_seen_at >= COALESCE(c.last_reported_at, 0)
+	`, digest)
+	if err != nil {
+		return false, domainerrors.NewTransientf("failed to query in-use digest: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var imageRef string
+		if err := rows.Scan(&imageRef); err != nil {
+			return false, domainerrors.NewTransientf("failed to scan in-use digest: %w", err)
+		}
+		if normalizeRepositoryRef(imageRef) == repository {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, domainerrors.NewTransientf("error iterating in-use digest rows: %w", err)
+	}
+	return false, nil
+}

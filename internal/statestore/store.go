@@ -3,6 +3,8 @@ package statestore
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sync/atomic"
 )
 
 // Store implements StateStore on PostgreSQL.
@@ -12,6 +14,28 @@ import (
 // decides how long short-lived pods stay in its reports.
 type Store struct {
 	db *DB
+	// heldDigests lists the digests the tag runway holds in a repository.
+	// Nil means none.
+	heldDigests atomic.Pointer[func(repository string) []string]
+}
+
+// SetHeldDigests tells the store which digests the tag runway holds. When a
+// tag moves, their scans are kept behind it like an in-use digest's, so a
+// held digest is not scanned from scratch on the next mirror pass.
+func (s *Store) SetHeldDigests(held func(repository string) []string) {
+	if held == nil {
+		s.heldDigests.Store(nil)
+		return
+	}
+	s.heldDigests.Store(&held)
+}
+
+func (s *Store) isHeld(repository, digest string) bool {
+	held := s.heldDigests.Load()
+	if held == nil {
+		return false
+	}
+	return slices.Contains((*held)(repository), digest)
 }
 
 type clusterImageIdentity struct {

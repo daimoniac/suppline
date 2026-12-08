@@ -261,6 +261,12 @@ func run() error {
 	}
 	if tagRunway != nil {
 		watcherConfig.HeldDigests = tagRunway.HeldDigests
+		// A tag moving off a held digest keeps the digest's scan.
+		if held, ok := store.(interface {
+			SetHeldDigests(func(repository string) []string)
+		}); ok {
+			held.SetHeldDigests(tagRunway.HeldDigests)
+		}
 	}
 	registryWatcher := watcher.NewWatcherWithCatalogAndEnqueuer(
 		registryClient,

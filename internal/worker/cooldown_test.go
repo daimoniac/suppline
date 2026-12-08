@@ -14,6 +14,7 @@ import (
 	"github.com/daimoniac/suppline/internal/policy"
 	"github.com/daimoniac/suppline/internal/queue"
 	"github.com/daimoniac/suppline/internal/registry"
+	"github.com/daimoniac/suppline/internal/statestore"
 )
 
 type fixedClock struct{ at *time.Time }
@@ -70,6 +71,44 @@ func TestRetargetKeepsTagOfHeldDigest(t *testing.T) {
 	other := &queue.ScanTask{Repository: "myorg/app", Digest: "sha256:gone", Tag: "1.2.4"}
 	if err := w.pipeline.retargetTaskTag(context.Background(), other, other.Repository, other.Digest, map[string]struct{}{}); !errors.IsManifestNotFound(err) {
 		t.Errorf("retargetTaskTag() for a digest no tag names = %v, want manifest not found", err)
+	}
+}
+
+// inventoryStore reports the digests a cluster runs. Only DigestInUse is
+// implemented.
+type inventoryStore struct {
+	statestore.StateStore
+	running map[string]bool
+	err     error
+}
+
+func (s inventoryStore) DigestInUse(_ context.Context, _, digest string) (bool, error) {
+	return s.running[digest], s.err
+}
+
+// A Helm chart can pin a digest that was never the head of its tag in the
+// mirror, so the registry has no such tag. While a cluster runs the digest,
+// the scan keeps the cluster's tag instead of cleaning the digest up.
+func TestRetargetKeepsTagOfRunningDigest(t *testing.T) {
+	logger := observability.NewLogger("error")
+	ctx := context.Background()
+	task := &queue.ScanTask{Repository: "hostingmaloonde/dhi_grafana", Digest: "sha256:pinned", Tag: "13.3.2-debian13"}
+
+	w := NewImageWorker(newMockQueue(1), nil, nil, nil, missingTagRegistry{},
+		inventoryStore{running: map[string]bool{"sha256:pinned": true}}, DefaultConfig(), logger, &config.RegsyncConfig{})
+	if err := w.pipeline.retargetTaskTag(ctx, task, task.Repository, task.Digest, map[string]struct{}{}); err != nil {
+		t.Fatalf("retargetTaskTag() error = %v, want the cluster's tag kept", err)
+	}
+	if task.Tag != "13.3.2-debian13" {
+		t.Errorf("task tag = %q, want 13.3.2-debian13", task.Tag)
+	}
+
+	// An inventory that cannot be read retries the scan rather than
+	// cleaning up a digest a cluster may run.
+	w = NewImageWorker(newMockQueue(1), nil, nil, nil, missingTagRegistry{},
+		inventoryStore{err: errors.NewTransientf("db down")}, DefaultConfig(), logger, &config.RegsyncConfig{})
+	if err := w.pipeline.retargetTaskTag(ctx, task, task.Repository, task.Digest, map[string]struct{}{}); !errors.IsTransient(err) {
+		t.Fatalf("retargetTaskTag() = %v, want a transient error", err)
 	}
 }
 
