@@ -248,7 +248,9 @@ func (s *Store) markTagBindingTx(ctx context.Context, tx *Tx, repositoryID, arti
 
 // pruneSupersededTagBindingsTx drops other digests for this tag. A digest that
 // cluster inventory still reports is marked superseded instead of deleted, so
-// a later renewal can attest it. Empty tags are left untouched.
+// a later renewal can attest it. So is a digest the tag runway holds: its scan
+// and Cooldown state stay until the runway publishes or drops it. Empty tags
+// are left untouched.
 func (s *Store) pruneSupersededTagBindingsTx(ctx context.Context, tx *Tx, repositoryID int64, digest, tag string) error {
 	if tag == "" {
 		return nil
@@ -282,14 +284,25 @@ func (s *Store) pruneSupersededTagBindingsTx(ctx context.Context, tx *Tx, reposi
 		return nil
 	}
 
-	for _, artifact := range artifacts {
-		inUse, err := s.digestInUseTx(ctx, tx, artifact.digest)
-		if err != nil {
-			return err
+	var repository string
+	if s.heldDigests.Load() != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT name FROM repositories WHERE id = ?`, repositoryID).Scan(&repository); err != nil {
+			return errors.NewTransientf("failed to read repository of superseded tag bindings: %w", err)
 		}
-		if inUse {
+	}
+
+	for _, artifact := range artifacts {
+		keep := repository != "" && s.isHeld(repository, artifact.digest)
+		if !keep {
+			inUse, err := s.digestInUseTx(ctx, tx, artifact.digest)
+			if err != nil {
+				return err
+			}
+			keep = inUse
+		}
+		if keep {
 			if _, err := tx.ExecContext(ctx, `UPDATE artifacts SET superseded = 1 WHERE id = ?`, artifact.id); err != nil {
-				return errors.NewTransientf("failed to retain in-use digest binding: %w", err)
+				return errors.NewTransientf("failed to retain superseded digest binding: %w", err)
 			}
 			continue
 		}

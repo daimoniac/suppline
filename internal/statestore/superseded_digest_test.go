@@ -2,6 +2,7 @@ package statestore
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -285,5 +286,114 @@ func TestReconcileSupersededDigests_MarksClusterOnlyTag(t *testing.T) {
 	}
 	if len(due) != 1 || due[0].Digest != gone || due[0].Tag != "RELEASE.2024-12-18T13-15-44Z" || due[0].StoredTag {
 		t.Fatalf("renewals = %+v, want the cluster tag marked as not stored", due)
+	}
+}
+
+// The tag runway holds dhi_grafana@sha256:6a28a7ab… for 13.3.2 and
+// 13.3.2-debian13 during its cooldown. When it published 13.3.2 on an older,
+// attested digest, recording that scan deleted the held digest's scan, and the
+// next mirror pass scanned it from scratch. A held digest is kept like an
+// in-use one until the runway lets it go.
+func TestRecordScan_RetainsHeldDigestWhenTagMoves(t *testing.T) {
+	store, cleanup := createTestStore(t)
+	defer cleanup()
+
+	pgStore := store.(*Store)
+	ctx := context.Background()
+	repo := "hostingmaloonde/dhi_grafana"
+	published := "sha256:a477125a2ea4f613f185670df5afd7f4bce50390a4d1ea4839c90f7e2f8fcd3b"
+	held := "sha256:6a28a7ab4ad3940803a1e98721fead7691de5408cf0b87cba0dda95763fc5b41"
+	heldNewTag := "sha256:9402530be8a103c675fd10f4e6322b5582c9ffbb8078df55963efab74b9305b8"
+	holding := map[string]bool{held: true, heldNewTag: true}
+	pgStore.SetHeldDigests(func(repository string) []string {
+		if repository != repo {
+			return nil
+		}
+		var out []string
+		for digest, ok := range holding {
+			if ok {
+				out = append(out, digest)
+			}
+		}
+		return out
+	})
+
+	record := func(digest, tag string, retain bool) {
+		t.Helper()
+		if err := store.RecordScan(ctx, &ScanRecord{
+			Repository: repo, Digest: digest, Tag: tag,
+			PolicyStatus: "pending", RetainSuperseded: retain,
+		}); err != nil {
+			t.Fatalf("RecordScan(%s, %s): %v", digest, tag, err)
+		}
+	}
+	record(held, "13.3.2", true)
+	record(heldNewTag, "13.3.3", true)
+	// The runway publishes 13.3.2 and its first scan takes the tag.
+	record(published, "13.3.2", false)
+	// The runway publishes 13.3.3 on the same, already scanned digest.
+	if _, err := pgStore.EnsureArtifactTagBinding(ctx, repo, published, "13.3.3"); err != nil {
+		t.Fatalf("EnsureArtifactTagBinding: %v", err)
+	}
+
+	for digest, tag := range map[string]string{held: "13.3.2", heldNewTag: "13.3.3"} {
+		if got := artifactSuperseded(t, pgStore, repo, digest, tag); got != 1 {
+			t.Fatalf("held %s superseded=%d, want 1", digest, got)
+		}
+		if _, err := pgStore.GetLastRepositoryScanSummary(ctx, repo, digest); err != nil {
+			t.Fatalf("held digest %s lost its scan: %v", digest, err)
+		}
+	}
+
+	// The runway drops the candidate: the next discovery releases it.
+	holding[held] = false
+	if _, err := pgStore.ReconcileSupersededDigests(ctx, repo, []string{published}, 7*24*time.Hour); err != nil {
+		t.Fatalf("ReconcileSupersededDigests: %v", err)
+	}
+	if _, err := pgStore.GetLastRepositoryScanSummary(ctx, repo, held); !errors.Is(err, ErrScanNotFound) {
+		t.Fatalf("dropped candidate scan = %v, want it released", err)
+	}
+}
+
+func TestDigestInUse_MatchesRepositoryOfLatestReport(t *testing.T) {
+	store, cleanup := createTestStore(t)
+	defer cleanup()
+
+	pgStore := store.(*Store)
+	ctx := context.Background()
+	repo := "hostingmaloonde/dhi_grafana"
+	pinned := "sha256:6a28a7ab4ad3940803a1e98721fead7691de5408cf0b87cba0dda95763fc5b41"
+
+	if err := pgStore.RecordClusterInventory(ctx, "hetzner1", []ClusterImageEntry{
+		{Namespace: "monitoring", ImageRef: "docker.io/hostingmaloonde/dhi_grafana", Tag: "13.3.2-debian13", Digest: pinned},
+	}, time.Now().UTC()); err != nil {
+		t.Fatalf("RecordClusterInventory: %v", err)
+	}
+
+	for _, tc := range []struct {
+		repository, digest string
+		want               bool
+	}{
+		{repo, pinned, true},
+		{"docker.io/" + repo, pinned, true},
+		// Another mirror of the same digest needs its own attestation.
+		{"hostingmaloonde/grafana", pinned, false},
+		{repo, "sha256:other", false},
+		{repo, "", false},
+	} {
+		got, err := pgStore.DigestInUse(ctx, tc.repository, tc.digest)
+		if err != nil || got != tc.want {
+			t.Errorf("DigestInUse(%q, %q) = %t, %v; want %t", tc.repository, tc.digest, got, err, tc.want)
+		}
+	}
+
+	// A later report without the digest means it no longer runs.
+	if err := pgStore.RecordClusterInventory(ctx, "hetzner1", []ClusterImageEntry{
+		{Namespace: "monitoring", ImageRef: "docker.io/hostingmaloonde/dhi_grafana", Tag: "13.3.2-debian13", Digest: "sha256:other"},
+	}, time.Now().UTC().Add(time.Minute)); err != nil {
+		t.Fatalf("RecordClusterInventory: %v", err)
+	}
+	if got, err := pgStore.DigestInUse(ctx, repo, pinned); err != nil || got {
+		t.Fatalf("DigestInUse after the pod moved = %t, %v; want false", got, err)
 	}
 }

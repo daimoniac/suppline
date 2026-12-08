@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/daimoniac/suppline/internal/config"
+	domainerrors "github.com/daimoniac/suppline/internal/errors"
 	"github.com/daimoniac/suppline/internal/policy/catalog"
 	"github.com/daimoniac/suppline/internal/queue"
 	"github.com/daimoniac/suppline/internal/registry"
@@ -330,6 +331,11 @@ func (w *watcherImpl) reconcileStoredTags(ctx context.Context, repo string, live
 		if _, isHeld := held[binding.Digest]; isHeld {
 			continue
 		}
+		if w.digestInUse(ctx, repo, binding.Digest) {
+			// A cluster still runs it under this tag, for example a digest a
+			// Helm chart pins. Renewals keep its attestation valid.
+			continue
+		}
 		w.logger.Info("removing stale tag binding during discovery",
 			"repo", repo,
 			"tag", binding.Tag,
@@ -350,6 +356,29 @@ func (w *watcherImpl) reconcileStoredTags(ctx context.Context, repo string, live
 			"repo", repo,
 			"removed", removed)
 	}
+}
+
+// inUseChecker reports whether cluster inventory runs repository@digest.
+type inUseChecker interface {
+	DigestInUse(ctx context.Context, repository, digest string) (bool, error)
+}
+
+// digestInUse reports whether a cluster runs repo@digest. An inventory error
+// counts as in use, so a binding is not dropped on a failed read.
+func (w *watcherImpl) digestInUse(ctx context.Context, repo, digest string) bool {
+	checker, ok := w.stateStore.(inUseChecker)
+	if !ok {
+		return false
+	}
+	used, err := checker.DigestInUse(ctx, repo, digest)
+	if err != nil {
+		w.logger.Warn("cannot read cluster inventory; keeping tag binding",
+			"repo", repo,
+			"digest", digest,
+			"error", err.Error())
+		return true
+	}
+	return used
 }
 
 // reconcileOrphanedRepositories removes state for repositories that are no longer
@@ -563,9 +592,11 @@ type supersededDigestRenewer interface {
 // renewSupersededDigests enqueues a scan for each in-use digest that is not the
 // tag's current resolution and whose attestation window needs extending.
 //
-// A digest suppline has no stored binding for is renewed only while the tag the
-// cluster reports is among tags. Once that tag is gone from the registry the
-// scan cannot record the digest, and would drop it again every cycle.
+// A digest suppline has no stored binding for, under a tag the registry does
+// not have, is scanned only while its manifest is still in the repository. A
+// Helm chart can pin such a digest, and the cluster needs its attestation.
+// Once the manifest is gone the scan cannot record the digest, and would drop
+// it again every cycle.
 func (w *watcherImpl) renewSupersededDigests(ctx context.Context, repo string, tags, currentDigests []string) {
 	renewer, ok := w.stateStore.(supersededDigestRenewer)
 	if !ok {
@@ -597,11 +628,7 @@ func (w *watcherImpl) renewSupersededDigests(ctx context.Context, repo string, t
 	}
 
 	for _, renewal := range renewals {
-		if _, live := liveTags[renewal.Tag]; !renewal.StoredTag && !live {
-			w.logger.Debug("skipping renewal of in-use digest whose tag is gone from the registry",
-				"repo", renewal.Repository,
-				"tag", renewal.Tag,
-				"digest", renewal.Digest)
+		if _, live := liveTags[renewal.Tag]; !renewal.StoredTag && !live && !w.digestStored(ctx, renewal) {
 			continue
 		}
 		if _, err := w.scanEnqueuer.EnqueueRescan(ctx, scanenqueue.Image{
@@ -621,6 +648,27 @@ func (w *watcherImpl) renewSupersededDigests(ctx context.Context, repo string, t
 			"tag", renewal.Tag,
 			"digest", renewal.Digest)
 	}
+}
+
+// digestStored reports whether the renewal's digest is still in the
+// repository. A registry error skips the renewal until the next cycle.
+func (w *watcherImpl) digestStored(ctx context.Context, renewal statestore.DigestRenewal) bool {
+	_, err := w.registryClient.GetManifest(ctx, renewal.Repository, renewal.Digest)
+	if err == nil {
+		return true
+	}
+	attrs := []any{
+		"repo", renewal.Repository,
+		"tag", renewal.Tag,
+		"digest", renewal.Digest,
+	}
+	if domainerrors.IsManifestNotFound(domainerrors.ClassifyRegistryError(err)) {
+		w.logger.Debug("skipping renewal of in-use digest that is gone from the registry", attrs...)
+		return false
+	}
+	w.logger.Warn("cannot check in-use digest in the registry; next discovery retries",
+		append(attrs, "error", err.Error())...)
+	return false
 }
 
 // ensureAliasTagBinding creates a stored tag binding when the digest was already

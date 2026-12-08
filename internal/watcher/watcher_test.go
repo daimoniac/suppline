@@ -3,12 +3,14 @@ package watcher
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/daimoniac/suppline/internal/types"
 
 	"github.com/daimoniac/suppline/internal/config"
+	domainerrors "github.com/daimoniac/suppline/internal/errors"
 	"github.com/daimoniac/suppline/internal/observability"
 	"github.com/daimoniac/suppline/internal/queue"
 	"github.com/daimoniac/suppline/internal/registry"
@@ -23,6 +25,9 @@ type mockRegistryClient struct {
 	tags         map[string][]string
 	digests      map[string]string // repo:tag -> digest
 	err          error
+	// manifests lists the digests stored by digest. Nil leaves GetManifest
+	// unimplemented.
+	manifests map[string]bool
 }
 
 func (m *mockRegistryClient) ListRepositories(ctx context.Context) ([]string, error) {
@@ -54,7 +59,13 @@ func (m *mockRegistryClient) GetDigest(ctx context.Context, repo, tag string) (s
 }
 
 func (m *mockRegistryClient) GetManifest(ctx context.Context, repo, digest string) (*registry.Manifest, error) {
-	return nil, fmt.Errorf("not implemented")
+	if m.manifests == nil {
+		return nil, fmt.Errorf("not implemented")
+	}
+	if !m.manifests[digest] {
+		return nil, domainerrors.NewManifestNotFoundf("manifest %s not found", digest)
+	}
+	return &registry.Manifest{Digest: digest}, nil
 }
 
 func (m *mockRegistryClient) ImageLabels(ctx context.Context, repo, digest string) (map[string]string, error) {
@@ -1301,6 +1312,8 @@ func TestWatcher_Discover_SkipsRenewalWhoseClusterTagIsGone(t *testing.T) {
 		repositories: []string{repo},
 		tags:         map[string][]string{repo: {"RELEASE.2025-04-03T14-56-28Z"}},
 		digests:      map[string]string{repo + ":RELEASE.2025-04-03T14-56-28Z": current},
+		// Retention deleted the old release, manifest included.
+		manifests: map[string]bool{current: true, stored: true},
 	}
 	store := &renewalStore{
 		mockStateStore: &mockStateStore{scans: map[string]*statestore.ScanRecord{}},
@@ -1375,5 +1388,104 @@ func TestWatcher_Discover_KeepsHeldNewTagScan(t *testing.T) {
 	}
 	if len(mockStore.cleanedTags) != 1 || mockStore.cleanedTags[0] != repo+":0.9:sha256:stale" {
 		t.Fatalf("cleaned = %v, want only the stale tag", mockStore.cleanedTags)
+	}
+}
+
+// Helm charts from Docker Hardened Images pin images by digest. Such a digest
+// can be in the mirror without ever being the head of the tag the chart names
+// there, so suppline has no binding for it. While its manifest is stored, the
+// cluster's report gets it scanned under the cluster's tag.
+func TestWatcher_Discover_RenewsPinnedDigestWhoseTagIsNotInTheMirror(t *testing.T) {
+	ctx := context.Background()
+	repo := "hostingmaloonde/dhi_grafana"
+	current := "sha256:a477125a2ea4f613f185670df5afd7f4bce50390a4d1ea4839c90f7e2f8fcd3b"
+	pinned := "sha256:6a28a7ab4ad3940803a1e98721fead7691de5408cf0b87cba0dda95763fc5b41"
+
+	mockRegistry := &mockRegistryClient{
+		repositories: []string{repo},
+		tags:         map[string][]string{repo: {"13.3.2"}},
+		digests:      map[string]string{repo + ":13.3.2": current},
+		manifests:    map[string]bool{current: true, pinned: true},
+	}
+	store := &renewalStore{
+		mockStateStore: &mockStateStore{scans: map[string]*statestore.ScanRecord{}},
+		renewals: []statestore.DigestRenewal{
+			{Repository: repo, Digest: pinned, Tag: "13.3.2-debian13"},
+		},
+	}
+	mockQueue := queue.NewInMemoryQueue(100)
+	w := NewWatcher(mockRegistry, &config.RegsyncConfig{
+		Sync: []config.SyncEntry{{Target: repo}},
+	}, store, mockQueue, Config{PollInterval: time.Second, RescanInterval: 24 * time.Hour}, observability.NewLogger("error"))
+
+	if err := w.Discover(ctx); err != nil {
+		t.Fatalf("Discover failed: %v", err)
+	}
+
+	depth, err := mockQueue.GetQueueDepth(ctx)
+	if err != nil {
+		t.Fatalf("GetQueueDepth: %v", err)
+	}
+	var renewal *queue.ScanTask
+	for i := 0; i < depth; i++ {
+		task, err := mockQueue.Dequeue(ctx)
+		if err != nil {
+			t.Fatalf("Dequeue: %v", err)
+		}
+		if task.Digest == pinned {
+			renewal = task
+		}
+	}
+	if renewal == nil {
+		t.Fatal("pinned digest was not enqueued")
+	}
+	if renewal.Repository != repo || renewal.Tag != "13.3.2-debian13" {
+		t.Fatalf("renewal = %+v, want the cluster's tag", renewal)
+	}
+}
+
+// inUseReconcilingStore adds cluster inventory to reconcilingMockStore.
+type inUseReconcilingStore struct {
+	*reconcilingMockStore
+	running map[string]bool
+}
+
+func (s *inUseReconcilingStore) DigestInUse(_ context.Context, _, digest string) (bool, error) {
+	return s.running[digest], nil
+}
+
+// A binding a cluster still runs survives tag reconciliation even when the
+// registry has no such tag; the others go.
+func TestWatcher_Discover_KeepsBindingOfRunningDigest(t *testing.T) {
+	ctx := context.Background()
+	repo := "hostingmaloonde/dhi_grafana"
+
+	mockRegistry := &mockRegistryClient{
+		repositories: []string{repo},
+		tags:         map[string][]string{repo: {"13.3.2"}},
+		digests:      map[string]string{repo + ":13.3.2": "sha256:live"},
+	}
+	inner := &reconcilingMockStore{
+		mockStateStore: mockStateStore{scans: map[string]*statestore.ScanRecord{
+			"sha256:live": {Digest: "sha256:live", Repository: repo, Tag: "13.3.2", CreatedAt: time.Now().Unix()},
+		}},
+		artifactTags: map[string][]statestore.ArtifactTagBinding{repo: {
+			{Tag: "13.3.2", Digest: "sha256:live"},
+			{Tag: "13.3.2-debian13", Digest: "sha256:pinned"},
+			{Tag: "13.2.0", Digest: "sha256:stale"},
+		}},
+		repoNames: []string{repo},
+	}
+	store := &inUseReconcilingStore{reconcilingMockStore: inner, running: map[string]bool{"sha256:pinned": true}}
+	w := NewWatcher(mockRegistry, &config.RegsyncConfig{Sync: []config.SyncEntry{{Target: repo}}},
+		store, queue.NewInMemoryQueue(100), Config{PollInterval: time.Second, RescanInterval: 24 * time.Hour},
+		observability.NewLogger("error"))
+
+	if err := w.Discover(ctx); err != nil {
+		t.Fatalf("Discover failed: %v", err)
+	}
+	want := []string{repo + ":13.2.0:sha256:stale"}
+	if !slices.Equal(inner.cleanedTags, want) {
+		t.Fatalf("cleaned = %v, want only %v", inner.cleanedTags, want)
 	}
 }
