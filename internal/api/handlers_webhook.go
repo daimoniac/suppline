@@ -26,7 +26,7 @@ type clusterImageInput struct {
 }
 
 // maxWorkloadsPerImage bounds the owners one inventory entry may list.
-const maxWorkloadsPerImage = 200
+const maxWorkloadsPerImage = 500
 
 // handleClusterInventory ingests a full runtime image snapshot for a cluster.
 func (s *APIServer) handleClusterInventory(w http.ResponseWriter, r *http.Request) {

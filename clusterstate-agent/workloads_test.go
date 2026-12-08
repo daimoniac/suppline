@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,7 +30,25 @@ func ownedPod(name, kind, owner string, labels map[string]string, imageID string
 	return pod
 }
 
+// jobOwnedPod is a pod the Job named job created at created.
+func jobOwnedPod(job string, created time.Time) corev1.Pod {
+	pod := ownedPod(job+"-x7k2p", "Job", job, nil, "sha256:a")
+	pod.CreationTimestamp = metav1.NewTime(created)
+	return pod
+}
+
+// cronJobPod is a pod of the Job that cronJob created for the run scheduled at
+// scheduled; the pod was created delay later. The CronJob controller names
+// that Job "<cronjob>-<scheduled time in Unix minutes>".
+func cronJobPod(cronJob string, scheduled time.Time, delay time.Duration) corev1.Pod {
+	return jobOwnedPod(fmt.Sprintf("%s-%d", cronJob, scheduled.Unix()/60), scheduled.Add(delay))
+}
+
 func TestPodWorkload(t *testing.T) {
+	created := time.Date(2026, 12, 8, 6, 0, 0, 0, time.UTC)
+	// A Job cannot be scheduled after its pod exists.
+	future := fmt.Sprintf("seed-%d", created.Add(18*time.Hour).Unix()/60)
+
 	cases := []struct {
 		name string
 		pod  corev1.Pod
@@ -38,6 +58,12 @@ func TestPodWorkload(t *testing.T) {
 		{"deployment via replicaset", ownedPod("api-7d4b9c-xk2p", "ReplicaSet", "api-7d4b9c", map[string]string{"pod-template-hash": "7d4b9c"}, "sha256:a"), "Deployment/api"},
 		{"bare replicaset", ownedPod("rs-abc", "ReplicaSet", "rs", nil, "sha256:a"), "ReplicaSet/rs"},
 		{"no controller", ownedPod("debug", "", "", nil, "sha256:a"), "Pod/debug"},
+		{"cronjob run", cronJobPod("external-secrets-backup", created, 3*time.Second), "CronJob/external-secrets-backup"},
+		{"cronjob run retried later", cronJobPod("nightly", created, 40*time.Minute), "CronJob/nightly"},
+		{"plain job", jobOwnedPod("migrate", created), "Job/migrate"},
+		// 20261208 minutes after the epoch is 2008-07-09: a date, not this run's schedule.
+		{"job named with a date", jobOwnedPod("export-20261208", created), "Job/export-20261208"},
+		{"job number later than its pod", jobOwnedPod(future, created), "Job/" + future},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -99,6 +125,27 @@ func TestInventoryBufferWorkloads(t *testing.T) {
 	buffer.TouchAll([]clusterImageInput{listed})
 	if got := buffer.Snapshot()[0].Workloads; !reflect.DeepEqual(got, []string{"StatefulSet/a"}) {
 		t.Fatalf("workloads after refresh = %v", got)
+	}
+}
+
+// external-secrets-backup runs hourly and keeps no Job history. Reported as
+// Job/<name>, every run added an owner to its image until, after 200 runs,
+// suppline rejected each inventory of the cluster with 400. All runs of a
+// CronJob are one workload.
+func TestCronJobRunsShareOneWorkload(t *testing.T) {
+	buffer := newInventoryBuffer()
+	first := time.Now().UTC().Truncate(time.Hour).Add(-3 * time.Hour)
+	for run := range 3 {
+		pod := cronJobPod("external-secrets-backup", first.Add(time.Duration(run)*time.Hour), 2*time.Second)
+		collectPodObservation(&pod, nil, buffer, time.Hour)
+	}
+
+	snapshot := buffer.Snapshot()
+	if len(snapshot) != 1 {
+		t.Fatalf("snapshot = %+v, want one image", snapshot)
+	}
+	if got := snapshot[0].Workloads; !reflect.DeepEqual(got, []string{"CronJob/external-secrets-backup"}) {
+		t.Fatalf("workloads = %v, want the CronJob once", got)
 	}
 }
 

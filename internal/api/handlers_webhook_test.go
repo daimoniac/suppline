@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -300,6 +301,35 @@ func TestHandleClusterInventory_Workloads(t *testing.T) {
 	t.Run("rejects a workload containing a comma", func(t *testing.T) {
 		store := &mockClusterInventoryStore{mockStateStore: &mockStateStore{}}
 		code := post(t, store, `{"cluster":"hetzner-1","images":[{"namespace":"monitoring","image_ref":"memcached:1.6.45","workloads":["StatefulSet/a,b"]}]}`)
+		if code != http.StatusBadRequest || store.called {
+			t.Fatalf("status = %d called = %v, want 400 without storing", code, store.called)
+		}
+	})
+
+	// The clusterstate agent cuts each image to this many workloads; a lower
+	// limit here rejects its whole inventory and leaves the cluster stale.
+	withWorkloads := func(n int) string {
+		names := make([]string, n)
+		for i := range names {
+			names[i] = fmt.Sprintf("Pod/runner-%04d", i)
+		}
+		listed, err := json.Marshal(names)
+		if err != nil {
+			t.Fatalf("marshal workloads: %v", err)
+		}
+		return `{"cluster":"internal-1","images":[{"namespace":"ci","image_ref":"docker.io/library/alpine","tag":"3.23","workloads":` + string(listed) + `}]}`
+	}
+
+	t.Run("accepts 500 workloads for one image", func(t *testing.T) {
+		store := &mockClusterInventoryStore{mockStateStore: &mockStateStore{}}
+		if code := post(t, store, withWorkloads(500)); code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", code)
+		}
+	})
+
+	t.Run("rejects 501 workloads for one image", func(t *testing.T) {
+		store := &mockClusterInventoryStore{mockStateStore: &mockStateStore{}}
+		code := post(t, store, withWorkloads(501))
 		if code != http.StatusBadRequest || store.called {
 			t.Fatalf("status = %d called = %v, want 400 without storing", code, store.called)
 		}

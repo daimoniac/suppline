@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -44,6 +46,11 @@ type clusterInventoryRequest struct {
 	Cluster string              `json:"cluster"`
 	Images  []clusterImageInput `json:"images"`
 }
+
+// maxWorkloadsPerImage is the most workloads suppline accepts for one image
+// (internal/api/handlers_webhook.go). A single image over it gets the whole
+// inventory rejected with 400.
+const maxWorkloadsPerImage = 500
 
 var (
 	quotedStringRe   = regexp.MustCompile(`"([^"]+)"|'([^']+)'`)
@@ -107,7 +114,8 @@ func mergeWorkloads(a, b []string) []string {
 
 // podWorkload names the controller that owns a pod as "Kind/name". A pod from a
 // Deployment's ReplicaSet is reported as the Deployment, using the
-// pod-template-hash suffix of the ReplicaSet name. A pod without a controller
+// pod-template-hash suffix of the ReplicaSet name. A pod from a CronJob's Job
+// is reported as the CronJob (see cronJobOfJob). A pod without a controller
 // is reported as "Pod/name".
 func podWorkload(pod *corev1.Pod) string {
 	if pod == nil {
@@ -117,14 +125,50 @@ func podWorkload(pod *corev1.Pod) string {
 		if ref.Controller == nil || !*ref.Controller {
 			continue
 		}
-		if ref.Kind == "ReplicaSet" {
+		switch ref.Kind {
+		case "ReplicaSet":
 			if hash := pod.Labels["pod-template-hash"]; hash != "" && strings.HasSuffix(ref.Name, "-"+hash) {
 				return "Deployment/" + strings.TrimSuffix(ref.Name, "-"+hash)
+			}
+		case "Job":
+			if cronJob, ok := cronJobOfJob(ref.Name, pod.CreationTimestamp.Time); ok {
+				return "CronJob/" + cronJob
 			}
 		}
 		return ref.Kind + "/" + ref.Name
 	}
 	return "Pod/" + pod.Name
+}
+
+// maxCronJobPodDelay bounds how long after its scheduled time a CronJob run
+// may create a pod, retries included, and still be recognized as that run.
+const maxCronJobPodDelay = 24 * time.Hour
+
+// cronJobOfJob returns the CronJob that created the Job jobName, whose pod was
+// created at podCreated. The CronJob controller names each run
+// "<cronjob>-<scheduled time in Unix minutes>" and creates it at or after that
+// time, so a numeric suffix that dates the run shortly before the pod names the
+// CronJob. Reporting every run as its CronJob keeps one workload per image;
+// as Job/<name>, each run of a CronJob without Job history added one more.
+func cronJobOfJob(jobName string, podCreated time.Time) (string, bool) {
+	cut := strings.LastIndexByte(jobName, '-')
+	if cut <= 0 || podCreated.IsZero() {
+		return "", false
+	}
+	suffix := jobName[cut+1:]
+	if suffix == "" || strings.Trim(suffix, "0123456789") != "" {
+		return "", false
+	}
+	minutes, err := strconv.ParseInt(suffix, 10, 64)
+	if err != nil {
+		return "", false
+	}
+	// The API server's clock may run slightly behind the controller's.
+	delay := podCreated.Sub(time.Unix(minutes*60, 0))
+	if delay < -time.Minute || delay > maxCronJobPodDelay {
+		return "", false
+	}
+	return jobName[:cut], true
 }
 
 // isManagedPod reports whether a long-running controller (Deployment via
@@ -1612,6 +1656,13 @@ func sendInventory(
 	images []clusterImageInput,
 	logger *slog.Logger,
 ) error {
+	images, trimmed := capWorkloads(images, maxWorkloadsPerImage)
+	if len(trimmed) > 0 {
+		logger.Warn("sending only the first workloads of images that list too many",
+			"max_workloads", maxWorkloadsPerImage,
+			"images", trimmed)
+	}
+
 	payload := clusterInventoryRequest{
 		Cluster: clusterName,
 		Images:  images,
@@ -1651,7 +1702,34 @@ func sendInventory(
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// suppline answers {"error": "..."}; its reason is what an operator needs.
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		if reason := strings.TrimSpace(string(detail)); reason != "" {
+			return fmt.Errorf("suppline returned unexpected status %s: %s", resp.Status, reason)
+		}
 		return fmt.Errorf("suppline returned unexpected status %s", resp.Status)
 	}
 	return nil
+}
+
+// capWorkloads returns images with at most limit workloads each, keeping the
+// first of the sorted names, and names the images it cut as
+// "namespace/image_ref:tag@digest". images itself is not modified.
+func capWorkloads(images []clusterImageInput, limit int) ([]clusterImageInput, []string) {
+	var capped []clusterImageInput
+	var trimmed []string
+	for i, img := range images {
+		if len(img.Workloads) <= limit {
+			continue
+		}
+		if capped == nil {
+			capped = slices.Clone(images)
+		}
+		capped[i].Workloads = slices.Clone(img.Workloads[:limit])
+		trimmed = append(trimmed, fmt.Sprintf("%s/%s:%s@%s (%d)", img.Namespace, img.ImageRef, img.Tag, img.Digest, len(img.Workloads)))
+	}
+	if capped == nil {
+		return images, nil
+	}
+	return capped, trimmed
 }
