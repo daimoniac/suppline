@@ -1,0 +1,30 @@
+name: Docker Hub README
+
+# Keeps the Docker Hub page of the daimon666/suppline mirror in step with
+# scripts/dockerhub/README.md. DOCKERHUB_TOKEN needs read/write/delete scope.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'scripts/dockerhub/README.md'
+      - '.github/workflows/dockerhub-readme.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Update the Docker Hub description
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: daimon666/suppline
+          short-description: "Self-hosted Kubernetes image gate: Trivy rescans, CISA KEV blocking, Kyverno-verified verdicts"
+          readme-filepath: scripts/dockerhub/README.md

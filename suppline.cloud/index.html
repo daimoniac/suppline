@@ -80,7 +80,7 @@
       <ul>
         <li class="nav-text"><a href="#how">How it works</a></li>
         <li class="nav-text"><a href="#faq">FAQ</a></li>
-        <li class="nav-text"><a href="https://github.com/daimoniac/suppline#documentation">Docs</a></li>
+        <li class="nav-text"><a href="/docs/">Docs</a></li>
         <li><a href="https://github.com/daimoniac/suppline">GitHub</a></li>
         <li><a class="btn btn-signal btn-sm" href="#try">Try it</a></li>
       </ul>
@@ -158,7 +158,7 @@
       <ul class="stack" aria-label="Works with">
         <li>Trivy</li><li>cosign · Sigstore</li><li>Kyverno</li><li>OPA</li><li>Harbor</li><li>any OCI registry</li><li>Prometheus</li><li>GitOps</li>
       </ul>
-      <p class="more"><a href="https://github.com/daimoniac/suppline/blob/main/docs/COMPARISON.md">How suppline compares to Trivy Operator, Harbor and Kyverno alone</a></p>
+      <p class="more"><a href="/docs/comparison/">How suppline compares to Trivy Operator, Harbor and Kyverno alone</a></p>
     </div>
   </section>
 
@@ -208,7 +208,7 @@ sync:
         </details>
         <details>
           <summary>Does suppline replace Trivy, Harbor or Kyverno?</summary>
-          <p>No. It runs Trivy as its scanner, mirrors into Harbor or any other OCI registry, and produces the attestation Kyverno or OPA enforces. It replaces the scripts and cron jobs between them. <a href="https://github.com/daimoniac/suppline/blob/main/docs/COMPARISON.md">Full comparison</a>.</p>
+          <p>No. It runs Trivy as its scanner, mirrors into Harbor or any other OCI registry, and produces the attestation Kyverno or OPA enforces. It replaces the scripts and cron jobs between them. <a href="/docs/comparison/">Full comparison</a>.</p>
         </details>
         <details>
           <summary>Do I have to change my deployments?</summary>
@@ -236,9 +236,9 @@ sync:
 docker compose -f docker-compose.eval.yml up -d</code></pre>
       <p>Then open <code>http://localhost:8080</code> and log in with the API key <code>demo</code>. The first start downloads Trivy's database, so give it a few minutes. Needs Docker Compose 2.23.1 or newer.</p>
       <p class="try-links">
-        <a class="btn btn-signal" href="https://github.com/daimoniac/suppline/blob/main/docs/EVAL.md">Eval checklist</a>
-        <a class="btn btn-ghost" href="https://github.com/daimoniac/suppline/blob/main/docs/FIRST_CLUSTER.md">Gate your first cluster</a>
-        <a class="btn btn-ghost" href="https://github.com/daimoniac/suppline/blob/main/charts/suppline/README.md">Helm chart</a>
+        <a class="btn btn-signal" href="/docs/eval/">Eval checklist</a>
+        <a class="btn btn-ghost" href="/docs/first-cluster/">Gate your first cluster</a>
+        <a class="btn btn-ghost" href="/docs/helm-chart/">Helm chart</a>
       </p>
     </div>
   </section>
@@ -248,16 +248,17 @@ docker compose -f docker-compose.eval.yml up -d</code></pre>
   <div class="wrap">
     <div class="foot-brand">
       <svg class="foot-crab" aria-hidden="true"><use href="#crab"/></svg>
-      <p>suppline is the gate between upstream container images and your Kubernetes clusters.</p>
+      <p>suppline is a self-hosted gate for the third-party container images your Kubernetes clusters run: it mirrors them into your registry, rescans every digest with Trivy, blocks known-exploited (CISA KEV) CVEs and malicious packages, and signs a verdict that Kyverno checks before a pod starts.</p>
     </div>
     <nav aria-label="Documentation">
       <h2>Docs</h2>
       <ul>
-        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/EVAL.md">Eval</a></li>
-        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/FIRST_CLUSTER.md">First cluster</a></li>
-        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/POLICY.md">Policy</a></li>
-        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/CONFIGURATION.md">Configuration</a></li>
-        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/COMPARISON.md">How it compares</a></li>
+        <li><a href="/guides/block-known-exploited-images/">Block known-exploited images</a></li>
+        <li><a href="/docs/eval/">Eval</a></li>
+        <li><a href="/docs/first-cluster/">First cluster</a></li>
+        <li><a href="/docs/policy/">Policy</a></li>
+        <li><a href="/docs/configuration/">Configuration</a></li>
+        <li><a href="/docs/comparison/">How it compares</a></li>
       </ul>
     </nav>
     <nav aria-label="Project">
@@ -266,7 +267,7 @@ docker compose -f docker-compose.eval.yml up -d</code></pre>
         <li><a href="https://github.com/daimoniac/suppline">GitHub</a></li>
         <li><a href="https://github.com/daimoniac/suppline/releases">Releases</a></li>
         <li><a href="https://github.com/daimoniac/suppline/issues">Issues</a></li>
-        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/BRAND.md">Brand</a></li>
+        <li><a href="/docs/brand/">Brand</a></li>
       </ul>
     </nav>
     <div class="foot-ref">

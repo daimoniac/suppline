@@ -53,6 +53,14 @@ IBM Plex, served from [`suppline.cloud/fonts/ibm-plex`](../suppline.cloud/fonts/
 
 Verdicts use the product's words: Passed, Failed, Held.
 
+## The one-sentence definition
+
+Use this sentence, word for word, wherever suppline is introduced: the README, the website, the chart, `llms.txt`, listings and posts. Search engines and language models learn what suppline is from the places that agree.
+
+> suppline is a self-hosted gate for the third-party container images your Kubernetes clusters run: it mirrors them into your registry, rescans every digest with Trivy, blocks known-exploited (CISA KEV) CVEs and malicious packages, and signs a verdict that Kyverno checks before a pod starts.
+
+Where space is short (GitHub description, chart description), shorten it but keep the order: third-party images, Kubernetes, Trivy rescans, CISA KEV and malicious packages, Kyverno.
+
 ## Voice
 
 - Start with the reader's problem, then say what suppline does about it.

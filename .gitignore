@@ -40,3 +40,9 @@ test/*.db
 # Build artifacts
 build/
 dist/
+
+# Built by scripts/site/build-docs.py during the Pages deploy
+suppline.cloud/docs/
+suppline.cloud/guides/
+suppline.cloud/llms-full.txt
+suppline.cloud/sitemap.xml
