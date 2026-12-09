@@ -149,7 +149,8 @@ func createdOf(desc v1.Descriptor) string {
 //
 // Cleanup runs in the background. It first waits for the registry to list the new
 // attestation, which takes seconds; the scan, and a CI job waiting on it, need not.
-// Until it finishes, the newest attestation is already the one admission reads.
+// Until it finishes, admission reads the newest attestation: SCAI and VEX predicates sign
+// their issue time in metadata.timestamp, which Kyverno orders candidates by.
 func (a *SigstoreAttestor) attestReplacingSameKind(ctx context.Context, operation, cosignType, predicatePath, imageRef string) error {
 	predicate := canonicalPredicate(cosignType)
 	digest, digestErr := a.parseImageDigest(imageRef)

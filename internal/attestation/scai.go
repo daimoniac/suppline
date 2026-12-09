@@ -19,6 +19,7 @@ type SCAIGenerator struct {
 	config  config.Source
 	catalog catalog.Catalog
 	logger  *slog.Logger
+	now     func() time.Time
 }
 
 // NewSCAIGenerator creates a new SCAI generator
@@ -36,6 +37,7 @@ func NewSCAIGeneratorWithCatalog(currentConfig config.Source, policyCatalog cata
 		config:  currentConfig,
 		catalog: policyCatalog,
 		logger:  logger,
+		now:     time.Now,
 	}
 }
 
@@ -179,6 +181,7 @@ func (g *SCAIGenerator) GenerateSCAI(
 
 	// Assemble complete SCAI attestation
 	scai := &SCAIAttestation{
+		Metadata:  AttestationMetadata{Timestamp: g.now().UTC()},
 		Attribute: "container-security-assessment",
 		Target: SCAITarget{
 			URI: purl,
