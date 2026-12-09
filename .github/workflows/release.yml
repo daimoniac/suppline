@@ -82,6 +82,44 @@ jobs:
 
   # Trivy: use upstream aquasec/trivy (Compose + Helm). No custom image.
 
+  mirror-dockerhub:
+    runs-on: ubuntu-latest
+    needs: [create-release, build-backend]
+    steps:
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Mirror images to Docker Hub
+        env:
+          VERSION: ${{ needs.create-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          MAJOR="${VERSION%%.*}"
+          MINOR="${VERSION%.*}"
+          mirror() {
+            local src="$1" dst="$2"
+            echo "Mirroring ${src}:${VERSION} -> ${dst}:{${VERSION},${MINOR},${MAJOR},latest}"
+            docker buildx imagetools create \
+              --tag "${dst}:${VERSION}" \
+              --tag "${dst}:${MINOR}" \
+              --tag "${dst}:${MAJOR}" \
+              --tag "${dst}:latest" \
+              "${src}:${VERSION}"
+          }
+          mirror "ghcr.io/${{ github.repository }}" "daimon666/suppline"
+
   package-helm:
     runs-on: ubuntu-latest
     needs: [create-release, build-backend]

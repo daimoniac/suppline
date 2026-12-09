@@ -34,7 +34,7 @@ That triggers [`.github/workflows/release.yml`](../.github/workflows/release.yml
 | Trivy | upstream `aquasec/trivy` (Compose + Helm) — not rebuilt |
 | Helm chart | `oci://ghcr.io/daimoniac/charts/suppline` (version = release) |
 
-Images are published to GHCR only. The Docker Hub mirror `daimon666/suppline` was retired after v0.20.8; the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repo secrets are no longer used.
+Requires repo secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (Hub access token) so the release job can mirror images to Docker Hub (`daimon666/suppline`) after GHCR publish. GHCR stays the primary registry. The Docker Hub page is synced from [`scripts/dockerhub/README.md`](../scripts/dockerhub/README.md) by the `Docker Hub README` workflow, which needs the token to have read/write/delete scope.
 
 Install a released chart:
 
