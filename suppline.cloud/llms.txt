@@ -1,0 +1,36 @@
+# suppline
+
+> suppline is a self-hosted gate for the third-party container images your Kubernetes clusters run: it mirrors them into your registry, rescans every digest with Trivy, blocks known-exploited (CISA KEV) CVEs and malicious packages, and signs a verdict that Kyverno checks before a pod starts.
+
+- License: Apache 2.0. Source: https://github.com/daimoniac/suppline. No SaaS, no telemetry.
+- Runs as one Go binary with PostgreSQL and a Trivy server. Image `ghcr.io/daimoniac/suppline`, Helm chart `oci://ghcr.io/daimoniac/charts/suppline`. A zero-credential Docker Compose eval shows one image pass, one fail and one blocked for a malicious package.
+- Configuration is `suppline.yml`, a regsync config with extensions. Policy is a CEL expression per repository. Exceptions are VEX statements with a reason and an expiry date.
+- Default policy (no `policy:` set): an image fails on any critical vulnerability, on any high vulnerability in the CISA Known Exploited Vulnerabilities catalog, and on any package listed in ossf/malicious-packages.
+- Digests are rescanned on an interval, and urgently when CISA adds a CVE they carry to the KEV catalog.
+- cosign signs SBOM, vulnerability, VEX and SCAI attestations next to the image. A generated Kyverno `ImageValidatingPolicy` admits a pod only if its image has a passing verdict signed by your key that has not expired, so admission keeps working while suppline is down. A generated Kyverno `MutatingPolicy` points pods at the mirror without changing manifests in Git.
+- An optional cluster agent reports which images run where, so failures on running images come first. Optional automated triage drafts VEX statements from evidence with an OpenAI-compatible model, and by default never exempts a known-exploited CVE.
+- suppline does not replace Trivy, Harbor or Kyverno: it uses Trivy as its scanner, mirrors into Harbor or any OCI registry, and produces what Kyverno or OPA enforces. It is not a registry, not a SaaS scanner, and not a portfolio SBOM tool.
+
+## Docs
+
+Each page is also on the website as HTML, at the same path without `.md` (for example https://suppline.cloud/docs/policy/).
+
+- [How suppline compares](https://suppline.cloud/docs/comparison.md): next to Trivy Operator, Harbor, Kyverno alone, and regsync plus scanner glue
+- [Eval quick start](https://suppline.cloud/docs/eval.md): the zero-credential Docker Compose try-out
+- [First cluster](https://suppline.cloud/docs/first-cluster.md): from the images a cluster already runs to enforced admission, report-only first
+- [Policy](https://suppline.cloud/docs/policy.md): the default policy, CEL variables, CISA KEV, malicious packages, VEX exemptions
+- [Configuration](https://suppline.cloud/docs/configuration.md): every `suppline.yml` field and environment variable
+- [Registry](https://suppline.cloud/docs/registry.md): bring your own registry, or the bundled lab registry
+- [Helm chart](https://suppline.cloud/docs/helm-chart.md): production install
+
+## Guides
+
+- [Block images with known-exploited vulnerabilities in Kubernetes](https://suppline.cloud/guides/block-known-exploited-images.md): CISA KEV at admission with Trivy, cosign and Kyverno
+
+## Optional
+
+- [State machine](https://suppline.cloud/docs/state-machine.md): image lifecycle, rescan triggers, error handling
+- [Observability](https://suppline.cloud/docs/observability.md): health endpoints and Prometheus metrics
+- [Release process](https://suppline.cloud/docs/release.md): semver tags, GHCR images, OCI chart
+- [Brand](https://suppline.cloud/docs/brand.md): logo, colors, type and voice
+- [All docs in one file](https://suppline.cloud/llms-full.txt)

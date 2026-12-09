@@ -147,7 +147,7 @@ With `malicious-packages.block: true` (the default), any malicious finding fails
 expression: 'criticalCount == 0 && malicious.filter(m, m.ecosystem == "npm").size() == 0'
 ```
 
-Each item in the `malicious` list has `id` (MAL id), `ecosystem`, `packageName`, `version`, `purl`, `summary`, `url`, and `exempted` (covered by a `false_positive` statement). See [CONFIGURATION.md](CONFIGURATION.md#malicious-packages-x-malicious-packages).
+Each item in the `malicious` list has `id` (MAL id), `ecosystem`, `packageName`, `version`, `purl`, `summary`, `url`, and `exempted` (covered by a `false_positive` statement). See [CONFIGURATION.md](CONFIGURATION.md#malicious-packages-malicious-packages).
 
 ## Vulnerability Object Fields
 
@@ -571,4 +571,4 @@ policy:
 - [CEL Language Specification](https://github.com/google/cel-spec)
 - [CEL Go Implementation](https://github.com/google/cel-go)
 - [Configuration Reference](CONFIGURATION.md)
-- [API Documentation](API.md)
+- API reference: `/swagger` on a running suppline, for example http://localhost:8080/swagger

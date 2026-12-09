@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Self-hosted image intake gateway for Kubernetes.</strong><br/>
+  <strong>Stop exploitable images before they run in Kubernetes.</strong><br/>
   Mirror → Scan → Gate → Attest → Run.
 </p>
 
@@ -16,9 +16,15 @@
 
 ---
 
-suppline copies the container images your cluster runs into a registry you control, scans every digest, and signs a verdict. The cluster then pulls from that registry, and can refuse to start anything without a fresh, valid attestation.
+**Which third-party images in your clusters have a known-exploited CVE right now?** Most teams scan what they build, once, in CI. The databases, ingress controllers and operators they pull get a look on the day they are deployed, if at all, and nothing stops the next bad release.
 
-One Go binary, with state in PostgreSQL, running on your own infrastructure. **Used in production at [SocialHub](https://www.socialhub.io).**
+suppline is a self-hosted gate for the third-party container images your Kubernetes clusters run: it mirrors them into your registry, rescans every digest with Trivy, blocks known-exploited (CISA KEV) CVEs and malicious packages, and signs a verdict that Kyverno checks before a pod starts. If suppline is down, the gate still holds.
+
+One Go binary with PostgreSQL and Trivy, on your own infrastructure. No SaaS, no phone-home. **Used in production at [SocialHub](https://www.socialhub.io).**
+
+<p align="center">
+  <img src="suppline.cloud/dashboard-overview.png" alt="suppline dashboard: policy failures, releases held in cooldown, active VEX statements and vulnerabilities by severity" width="820"/>
+</p>
 
 ## Try it
 
@@ -72,12 +78,16 @@ The exact lifecycle is in [docs/STATE_MACHINE.md](docs/STATE_MACHINE.md).
 | [Registry](docs/REGISTRY.md) | Bring your own registry |
 | [Observability](docs/OBSERVABILITY.md) | Health endpoints and metrics |
 | [How it compares](docs/COMPARISON.md) | Next to Trivy Operator, Harbor, Kyverno |
+| [Guide: block known-exploited images](https://suppline.cloud/guides/block-known-exploited-images/) | CISA KEV at Kubernetes admission, step by step |
 | [Chart](charts/suppline/README.md) | Helm install |
 | [Release](docs/RELEASE.md) | Images and the OCI chart |
 | [Contributing](AGENTS.md#development) | Build, test, layout |
+| [Brand](docs/BRAND.md) | The crab, colors, type and voice |
 
 Live API reference, once it is running: http://localhost:8080/swagger
 
 ## License
 
 Apache 2.0 — see [LICENSE](LICENSE). Issues: [github.com/daimoniac/suppline/issues](https://github.com/daimoniac/suppline/issues).
+
+If suppline is useful to you, a star on GitHub helps other platform teams find it.

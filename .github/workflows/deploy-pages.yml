@@ -6,7 +6,11 @@ on:
       - main
     paths:
       - 'suppline.cloud/**'
+      - 'docs/**'
+      - 'charts/suppline/README.md'
+      - 'scripts/site/**'
       - '.github/workflows/deploy-pages.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,6 +30,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # Renders docs/ and the chart README into suppline.cloud/{docs,guides}/,
+      # plus llms-full.txt and sitemap.xml (see scripts/site/build-docs.py)
+      - name: Build docs pages
+        run: |
+          python3 -m venv "$RUNNER_TEMP/site-venv"
+          "$RUNNER_TEMP/site-venv/bin/pip" install --quiet -r scripts/site/requirements.txt
+          "$RUNNER_TEMP/site-venv/bin/python" scripts/site/build-docs.py
 
       - name: Setup Pages
         uses: actions/configure-pages@v6
