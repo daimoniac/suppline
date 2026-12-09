@@ -1,6 +1,6 @@
 apiVersion: v2
 name: suppline
-description: Self-hosted Kubernetes image intake gateway — mirror, Trivy scan, CEL policy, Sigstore attestations
+description: Self-hosted gate for the third-party images your clusters run — mirror, rescan with Trivy, block known-exploited (CISA KEV) CVEs and malicious packages, enforce signed verdicts with Kyverno
 type: application
 version: 0.1.0
 # "latest" tracks the moving GHCR tag. The release workflow replaces this with
@@ -14,7 +14,10 @@ keywords:
   - trivy
   - regsync
   - kyverno
+  - cisa-kev
+  - vulnerability-scanning
 home: https://suppline.cloud
+icon: https://suppline.cloud/brand/crab.svg
 sources:
   - https://github.com/daimoniac/suppline
 maintainers:
@@ -26,11 +29,11 @@ annotations:
   artifacthub.io/recommendations: |
     - url: https://artifacthub.io/packages/helm/kyverno/kyverno
   artifacthub.io/links: |
-    - name: Documentation
+    - name: Website
       url: https://suppline.cloud
-    - name: Try it in two minutes (Docker Compose)
-      url: https://suppline.cloud/EVAL.html
+    - name: Try it locally (Docker Compose)
+      url: https://github.com/daimoniac/suppline/blob/main/docs/EVAL.md
     - name: First cluster
-      url: https://suppline.cloud/FIRST_CLUSTER.html
+      url: https://github.com/daimoniac/suppline/blob/main/docs/FIRST_CLUSTER.md
     - name: How it compares
-      url: https://suppline.cloud/COMPARISON.html
+      url: https://github.com/daimoniac/suppline/blob/main/docs/COMPARISON.md

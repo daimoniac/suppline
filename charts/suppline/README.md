@@ -1,10 +1,10 @@
-# Suppline Helm Chart
+# suppline Helm chart
 
-Production install path for [suppline](https://suppline.cloud) — self-hosted image intake gateway (mirror → scan → gate → attest).
+Production install for [suppline](https://suppline.cloud), the self-hosted gate for the third-party images your clusters run: it mirrors them into your registry, rescans every digest with Trivy, fails images with known-exploited (CISA KEV) CVEs or malicious packages, and signs a verdict Kyverno verifies at admission.
 
-**Try before you install:** zero-cred Compose eval — see [docs/EVAL.md](../../docs/EVAL.md). **First install on a real cluster:** [docs/FIRST_CLUSTER.md](../../docs/FIRST_CLUSTER.md). **Throwaway cluster (kind, minikube):** `-f values-lab.yaml` uses the bundled registry and no volumes.
+**Try before you install:** zero-cred Compose eval — see [docs/EVAL.md](https://github.com/daimoniac/suppline/blob/main/docs/EVAL.md). **First install on a real cluster:** [docs/FIRST_CLUSTER.md](https://github.com/daimoniac/suppline/blob/main/docs/FIRST_CLUSTER.md). **Throwaway cluster (kind, minikube):** `-f values-lab.yaml` uses the bundled registry and no volumes.
 
-With no `policy:` in `suppline.yml`, every image gets the built-in default: no critical and no known-exploited (CISA KEV) high vulnerabilities. See [docs/POLICY.md](../../docs/POLICY.md#default-policy).
+With no `policy:` in `suppline.yml`, every image gets the built-in default: no critical and no known-exploited (CISA KEV) high vulnerabilities. See [docs/POLICY.md](https://github.com/daimoniac/suppline/blob/main/docs/POLICY.md#default-policy).
 
 ## Packaging choice
 
@@ -50,7 +50,7 @@ helm upgrade --install suppline ./charts/suppline \
 
 Point `sync[].target` (and `creds`) at your registry. The chart example uses `{{ env "SUPPLINE_REGISTRY_URL" }}`.
 
-The image defaults to `ghcr.io/daimoniac/suppline` (the web UI is built in). An empty tag uses `Chart.AppVersion`, which is `latest` in git and the release version in the published chart. Releases: [docs/RELEASE.md](../../docs/RELEASE.md).
+The image defaults to `ghcr.io/daimoniac/suppline` (the web UI is built in). An empty tag uses `Chart.AppVersion`, which is `latest` in git and the release version in the published chart. Releases: [docs/RELEASE.md](https://github.com/daimoniac/suppline/blob/main/docs/RELEASE.md).
 
 ### Override config without editing the chart
 
@@ -81,7 +81,7 @@ registry:
   enabled: true
 ```
 
-Do **not** treat the bundled `registry:3` as a long-term production registry. Details: [docs/REGISTRY.md](../../docs/REGISTRY.md).
+Do **not** treat the bundled `registry:3` as a long-term production registry. Details: [docs/REGISTRY.md](https://github.com/daimoniac/suppline/blob/main/docs/REGISTRY.md).
 
 ## Uninstall
 
@@ -122,11 +122,11 @@ See `values.yaml` for the full set.
 
 ## Notes
 
-- Backend runs as a Deployment. With `backend.replicaCount` above 1, instances elect a leader through PostgreSQL and standbys forward the API and UI to it; see [ADR 0004](../../docs/adr/0004-warm-standby-with-postgres-leader-election.md). Pods must reach each other on the API port.
+- Backend runs as a Deployment. With `backend.replicaCount` above 1, instances elect a leader through PostgreSQL and standbys forward the API and UI to it; see [ADR 0004](https://github.com/daimoniac/suppline/blob/main/docs/adr/0004-warm-standby-with-postgres-leader-election.md). Pods must reach each other on the API port.
 - Upgrading from a chart that ran a StatefulSet replaces it with a Deployment, with a short outage. Delete the leftover `trivy-cache-*` PVCs afterwards, if `persistence.trivyCache` was enabled.
 - `/data` is an emptyDir: the malicious-packages feed is cloned again after each restart
 - Chart ships an **example** `suppline.yml`, not a production site config
-- OCI chart: `oci://ghcr.io/daimoniac/charts/suppline` — cut releases with [docs/RELEASE.md](../../docs/RELEASE.md)
+- OCI chart: `oci://ghcr.io/daimoniac/charts/suppline` — cut releases with [docs/RELEASE.md](https://github.com/daimoniac/suppline/blob/main/docs/RELEASE.md)
 
 ## Support
 

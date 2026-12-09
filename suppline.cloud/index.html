@@ -1,575 +1,294 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="suppline is a self-hosted image intake gateway for Kubernetes. Mirror, scan, gate and attest third-party images. Zero-cred Docker Compose eval — no secrets required.">
-    <meta name="keywords" content="Kubernetes, container security, supply chain security, image mirroring, vulnerability scanning, Trivy, CEL policy, VEX, Sigstore, cosign, attestation, Kyverno, air-gap, docker compose">
-    <meta name="author" content="suppline">
-    <meta name="theme-color" content="#1e40af">
-    <meta name="robots" content="index, follow">
-    <meta property="og:title" content="suppline - Image Intake Gateway for Kubernetes">
-    <meta property="og:description" content="Mirror, scan, gate and attest every third-party image before it reaches your cluster. Try the zero-cred Compose eval in one afternoon.">
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://suppline.cloud/">
-    <meta property="og:image" content="https://suppline.cloud/suppline-icon-only.png">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="suppline - Image Intake Gateway for Kubernetes">
-    <meta name="twitter:description" content="Mirror, scan, gate and attest every third-party image before it reaches your cluster. Try the zero-cred Compose eval in one afternoon.">
-    <meta name="twitter:image" content="https://suppline.cloud/suppline-icon-only.png">
-    <title>suppline - Self-hosted Image Intake Gateway for Kubernetes</title>
-    <link rel="preload" href="css/style.css" as="style">
-    <link rel="stylesheet" href="css/style.css">
-    <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="canonical" href="https://suppline.cloud/">
-    <link rel="preconnect" href="https://github.com">
-    <link rel="dns-prefetch" href="https://github.com">
-    
-    <!-- Structured Data (JSON-LD) -->
-    <script type="application/ld+json">
-    {
-        "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "suppline",
-        "description": "Self-hosted image intake gateway for Kubernetes with continuous registry mirroring, Trivy scanning, CEL-based policy gating, expiring VEX exemptions, and Sigstore attestations verified at admission time.",
-        "url": "https://suppline.cloud/",
-        "applicationCategory": "DeveloperApplication",
-        "operatingSystem": "Linux, Kubernetes",
-        "offers": {
-            "@type": "Offer",
-            "price": "0",
-            "priceCurrency": "USD"
-        },
-        "author": {
-            "@type": "Organization",
-            "name": "suppline",
-            "url": "https://github.com/daimoniac"
-        },
-        "codeRepository": "https://github.com/daimoniac/suppline",
-        "license": "https://opensource.org/licenses/Apache-2.0",
-        "image": "https://suppline.cloud/suppline-icon-only.png",
-        "keywords": "Kubernetes, container security, image mirroring, vulnerability scanning, supply chain security, Sigstore, attestation, CEL, VEX, Kyverno",
-        "featureList": [
-            "Continuous Registry Mirroring with regsync",
-            "Vulnerability Scanning and SBOM generation with Trivy",
-            "CEL-based Policy Engine with per-repository overrides",
-            "Expiring VEX Exemptions",
-            "Sigstore Attestations with cosign",
-            "Kyverno Policy Generation for Verified-Only Admission",
-            "Runtime Usage Awareness from Kubernetes Clusters",
-            "REST API and Dashboard",
-            "Prometheus Metrics and Structured Logging",
-            "Air-Gap Compatible"
-        ]
-    }
-    </script>
-    
-    <!-- Organization Schema -->
-    <script type="application/ld+json">
-    {
-        "@context": "https://schema.org",
-        "@type": "Organization",
-        "name": "suppline",
-        "url": "https://suppline.cloud/",
-        "logo": "https://suppline.cloud/suppline-icon-only.png",
-        "description": "Self-hosted image intake gateway for Kubernetes",
-        "sameAs": [
-            "https://github.com/daimoniac/suppline"
-        ]
-    }
-    </script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>suppline · Stop exploitable container images in Kubernetes</title>
+<meta name="description" content="Self-hosted gate for the third-party images your Kubernetes clusters run: rescan with Trivy, block CISA KEV CVEs and malicious packages, enforce with Kyverno.">
+<link rel="canonical" href="https://suppline.cloud/">
+<meta name="theme-color" content="#0c2232">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="suppline">
+<meta property="og:url" content="https://suppline.cloud/">
+<meta property="og:title" content="suppline · Stop exploitable container images in Kubernetes">
+<meta property="og:description" content="Which third-party images in your clusters have a known-exploited CVE right now? suppline knows, and stops the next one at the gate. Self-hosted, Apache 2.0.">
+<meta property="og:image" content="https://suppline.cloud/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The suppline crab carrying a container, with the line: stop exploitable container images before they run in Kubernetes">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/ibm-plex/IBMPlexSans-Regular-Latin1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex/IBMPlexSansCondensed-Bold-Latin1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "suppline",
+  "url": "https://suppline.cloud/",
+  "description": "Self-hosted gate for the third-party container images Kubernetes clusters run. It mirrors them into your registry, rescans every digest with Trivy, fails images with critical or known-exploited (CISA KEV) vulnerabilities or known-malicious packages, and signs a verdict that Kyverno verifies at admission.",
+  "applicationCategory": "SecurityApplication",
+  "operatingSystem": "Linux, Kubernetes",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+  "image": "https://suppline.cloud/og.png",
+  "downloadUrl": "https://github.com/daimoniac/suppline/releases/latest",
+  "sameAs": ["https://github.com/daimoniac/suppline"],
+  "keywords": "Kubernetes image admission, container image scanning, CISA KEV, Trivy, Kyverno, cosign, Sigstore attestation, registry mirror, VEX, supply chain security"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "How does suppline know a vulnerability is being exploited?",
+      "acceptedAnswer": { "@type": "Answer", "text": "It reads the CISA Known Exploited Vulnerabilities (KEV) catalog. When CISA adds a CVE, suppline queues an urgent rescan of every current image that carries it, so the verdict changes the same day instead of at the next scheduled scan." } },
+    { "@type": "Question", "name": "What happens at admission when suppline is down?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Nothing changes. Kyverno checks a signed attestation stored in your registry, not a live API. Every verdict carries an expiry, so an image whose verdict is not renewed is eventually refused." } },
+    { "@type": "Question", "name": "Does suppline replace Trivy, Harbor or Kyverno?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. It runs Trivy as its scanner, mirrors into Harbor or any other OCI registry, and produces the attestation Kyverno or OPA enforces. It replaces the scripts and cron jobs between them." } },
+    { "@type": "Question", "name": "Do I have to change my deployments?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. A generated Kyverno policy rewrites image references to your mirror when pods are created, so the manifests in Git stay as written. The admission policy starts in Audit mode and denies nothing until you switch it." } },
+    { "@type": "Question", "name": "Can suppline gate the images we build ourselves?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. In-place entries scan and attest images where your CI pushed them, without mirroring. A pipeline can request a scan and wait for the verdict, authenticated with its OIDC ID token." } },
+    { "@type": "Question", "name": "Does suppline phone home or need an account?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. It is self-hosted and Apache 2.0, with no telemetry and no account. It talks to the registries you mirror, the vulnerability, KEV and malicious-package feeds, and, if you turn on automated triage, the model endpoint you configure." } }
+  ]
+}
+</script>
 </head>
 <body>
-    <!-- Skip to main content link for keyboard navigation -->
-    <a href="#main-content" class="skip-link">Skip to main content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="crab" viewBox="36 3 326 259"><path fill="currentColor" fill-rule="evenodd" d="M125.3 5.8Q126.6 5.1 129.3 4.8Q132 4.6 199.5 4.6Q267 4.6 268.4 4.7Q269.8 4.8 271.1 5.4Q272.4 6.1 274.3 8.2Q276.3 10.3 276.7 12.6Q277.2 15 277.2 55.5Q277.3 96 277.2 97.9Q277.1 99.8 276.6 102.2Q276 104.5 275.2 105.7Q274.5 107 272.8 108.3Q271.2 109.7 270.1 110.1Q269 110.5 267.5 110.6Q266 110.7 200 110.6Q134 110.6 131 110.5Q128.1 110.3 126.7 109.7Q125.4 109.1 123.8 107.2Q122.1 105.4 121.3 102.7Q120.5 100 120.3 58Q120.2 16 120.3 14Q120.5 12 121.1 10.6Q121.6 9.2 122.8 7.8Q124 6.5 125.3 5.8ZM145.1 19.6Q136.3 19.8 136 20.4Q135.7 21 135.7 27Q135.6 33 135.7 63.9Q135.8 94.8 136.2 95.3Q136.6 95.8 137.3 96Q138 96.1 146.7 96Q155.4 95.9 155.8 94.9Q156.3 94 156.2 57.1Q156.2 20.3 155.1 19.9Q154 19.5 145.1 19.6ZM180.5 19.6Q172.1 19.7 171.8 20Q171.5 20.2 171.3 21.1Q171.2 22 171.3 58.5Q171.3 94.9 171.9 95.5Q172.5 96 180.2 96Q188 96.1 189.1 95.9Q190.2 95.7 190.4 94.8Q190.5 94 190.5 57.5Q190.5 21 190.2 20.4Q189.8 19.7 189.4 19.6Q189 19.5 180.5 19.6ZM215.6 19.6Q206.3 19.8 206 20.9Q205.7 22 205.8 58.4Q205.8 94.9 206.5 95.4Q207.2 96 215.6 96.1Q223.9 96.1 225.1 95.9Q226.3 95.6 226.6 94.8Q226.8 94 226.9 57.5Q226.9 21 226.7 20.6Q226.6 20.2 225.8 19.9Q225 19.5 215.6 19.6ZM251.1 19.6Q242.3 19.8 242 20.4Q241.7 21 241.8 57.9Q241.9 94.8 242.6 95.4Q243.3 96 252 96Q260.7 96 261.1 95.5Q261.5 94.9 261.6 94Q261.7 93 261.6 57Q261.5 21 261.2 20.4Q260.8 19.7 260.4 19.6Q260 19.5 251.1 19.6ZM94.5 77Q97.3 75.9 98 75.9Q98.7 75.9 98.8 76.3Q99 76.7 97.8 83.9Q96.7 91 96.6 98Q96.5 105 97.1 109Q97.6 113 98.4 115.2Q99.1 117.4 99.7 118.2Q100.4 119 101.1 118.7Q101.9 118.3 105.5 111Q109.1 103.7 109.9 102.4Q110.6 101.2 111.2 100.9Q111.8 100.7 115 107Q118.2 113.2 119.3 117.1Q120.3 121 120.4 125.5Q120.5 130 119.8 132.9Q119.1 135.7 117.5 139Q115.9 142.3 113.5 144.9Q111.1 147.6 111 148.2Q110.8 148.8 113.1 151.5Q115.4 154.2 117.8 156.2Q120.2 158.3 123.3 160.2Q126.4 162.1 129.7 163.2Q133 164.3 133.8 164.2Q134.5 164 137.1 162.1Q139.6 160.1 144.1 157.6Q148.6 155.1 154.9 153Q161.2 150.9 159 148.3Q156.8 145.7 156.3 144.3Q155.7 142.9 155.6 140.9Q155.5 139 155.7 137.7Q156 136.4 156.8 134.8Q157.5 133.1 158.8 131.8Q160.1 130.5 161.3 129.8Q162.6 129.1 164.3 128.7Q166 128.4 168 128.5Q169.9 128.6 171.7 129.4Q173.4 130.1 174.7 131.3Q176.1 132.4 177.2 134.7Q178.4 137 178.4 140Q178.3 143 177.7 145Q177.1 147 177.6 147.1Q178.1 147.2 182.5 146.5Q187 145.7 192.5 145.3Q198 144.8 201.5 144.9Q205 144.9 211.4 145.5Q217.8 146.2 218.2 145.6Q218.5 145 218.1 143.5Q217.7 142 217.7 140Q217.6 138 218.4 135.8Q219.1 133.6 221.1 131.6Q223.1 129.6 226.1 128.7Q229 127.8 230.6 128Q232.2 128.2 233.8 129.1Q235.4 130 236.7 131.3Q237.9 132.6 238.7 134.3Q239.6 136 239.9 138Q240.2 140 240 141.5Q239.7 143.1 239.1 144.5Q238.5 145.9 236.9 147.8Q235.2 149.6 235.3 150Q235.3 150.3 240 152Q244.8 153.7 247.2 154.8Q249.5 156 252 157.5Q254.5 159 257.8 161.7Q261.2 164.4 262.6 164.5Q264 164.7 265.9 164Q267.8 163.3 271.2 161.7Q274.7 160.2 276.8 158.8Q278.9 157.5 281.1 155.6Q283.2 153.7 285.1 151.6Q286.9 149.4 286.8 149Q286.8 148.6 284.7 146.7Q282.7 144.8 281.2 142.3Q279.7 139.8 278.8 137.8Q277.9 135.7 277.2 132.4Q276.5 129 276.6 125.5Q276.7 122 277.2 119.6Q277.8 117.3 279.8 112.8Q281.9 108.4 283.8 105.3Q285.7 102.2 286.4 101.6Q287 101 287.4 101.4Q287.7 101.8 291.6 110.4Q295.6 118.9 296.2 119.2Q296.9 119.4 297.5 118.6Q298.2 117.8 299.3 113.9Q300.3 110 300.7 104.5Q301.1 99 300.8 94.5Q300.4 90 299.3 83.8Q298.1 77.6 299 77.2Q299.9 76.7 301.3 77.3Q302.7 77.8 305.1 78.9Q307.5 80 310.5 82Q313.4 84.1 316.2 86.8Q319 89.5 321 92Q322.9 94.6 324.6 97.9Q326.3 101.2 327.2 104.2Q328.2 107.2 328.8 111.1Q329.4 115 329.4 119Q329.4 123 328.8 126.4Q328.2 129.9 327.3 132.9Q326.3 135.8 324.6 139.1Q322.9 142.4 321.7 144.2Q320.5 145.9 318.7 147.7Q317 149.5 313.9 151.4Q310.9 153.4 306.5 155Q302.1 156.6 300.3 159.8Q298.5 163 294.2 167.7Q289.9 172.4 285.2 175.7Q280.5 179 276.2 181.1Q272 183.3 272.5 183.7Q273.1 184.2 281 184.4Q289 184.5 291.9 185.2Q294.8 185.8 299.1 187.9Q303.5 190 307.5 193.5Q311.6 196.9 314.2 200.8Q316.8 204.7 318.6 209.4Q320.4 214 320.9 216.5Q321.4 219 321.5 222.5Q321.6 226 321.4 228.5Q321.3 230.9 320.7 232.8Q320.2 234.8 318.5 237.6Q316.9 240.4 315.4 241.3Q313.8 242.3 313 242.3Q312.2 242.3 311.6 241Q310.9 239.7 310.1 234.9Q309.2 230.1 307.9 225.5Q306.6 220.9 304.7 217.3Q302.8 213.7 300.8 211.2Q298.8 208.7 296 206.5Q293.2 204.3 289.8 203.2Q286.5 202 278.3 201.7Q270 201.5 267.5 201.7Q265 202 268.4 203.4Q271.8 204.7 274.8 206.7Q277.8 208.6 280.4 211.6Q283 214.6 284.5 217.5Q286.1 220.4 286.7 222.7Q287.4 225 287.8 229Q288.3 233 287.9 236Q287.5 239 286.8 241.2Q286 243.5 286.1 244Q286.3 244.6 318.6 244.7Q351 244.8 354 245Q357 245.2 358.3 246.1Q359.5 247 360 248.5Q360.5 250 360.4 254Q360.3 257.9 360 258.6Q359.7 259.2 358.8 259.8Q357.9 260.3 202.4 260.4Q47 260.5 43.2 260.3Q39.4 260 38.7 259.3Q38 258.5 37.9 257.7Q37.7 257 37.7 253Q37.7 249.1 38.3 247.7Q38.9 246.4 40.3 245.7Q41.6 245 76.2 244.8Q110.8 244.5 111 243.9Q111.2 243.2 110.4 239.6Q109.6 236 109.7 232Q109.7 228 110.2 225.6Q110.8 223.2 111.8 220.8Q112.9 218.4 114.5 216Q116 213.5 118 211.5Q120 209.5 123 207.5Q126.1 205.5 129.5 203.8Q133 202 130.5 201.7Q128 201.4 121 201.6Q114.1 201.7 110.2 202.9Q106.4 204 104 205.5Q101.5 207 98.5 210.1Q95.6 213.1 93.7 216.7Q91.8 220.3 90.3 224.7Q88.8 229.2 88 235Q87.2 240.8 86.9 241.4Q86.5 242 85.8 242.1Q85.1 242.3 84.5 242Q83.8 241.7 81.9 240.1Q80.1 238.5 79 237Q78 235.6 77.4 234.2Q76.8 232.8 76.3 228.9Q75.8 225 75.9 222.9Q76.1 220.8 76.9 217Q77.7 213.1 79.4 208.8Q81.1 204.6 82.8 201.9Q84.6 199.2 86.5 197Q88.4 194.9 92 192Q95.5 189 99.3 187.4Q103.1 185.7 105.6 185.2Q108 184.7 116 184.2Q124 183.7 125 183.4Q126 183 123.9 181.9Q121.8 180.8 119.5 180Q117.2 179.3 113.4 177.1Q109.6 174.9 106.9 172.6Q104.2 170.3 101.2 166.8Q98.2 163.3 95.8 159.3Q93.4 155.2 88.8 153.7Q84.2 152.3 82.9 151.6Q81.6 150.9 79.5 149Q77.3 147.1 74.9 144Q72.5 140.9 70.7 136.4Q68.8 131.8 68.1 128.4Q67.5 125 67.6 118.5Q67.6 112 68.2 109.1Q68.8 106.2 70.3 102.2Q71.8 98.3 74.5 94Q77.2 89.7 79.9 86.9Q82.6 84.1 87.1 81.1Q91.7 78.1 94.5 77ZM155 212.7Q153.1 212.7 149.6 213.7Q146.2 214.8 142.7 216.2Q139.2 217.7 134.9 220.9Q130.6 224.1 128.6 227.1Q126.6 230.1 125.8 232.7Q124.9 235.3 124.6 238.7Q124.4 242 124.8 243.2Q125.2 244.4 190.1 244.6Q255 244.7 264.4 244.5Q273.7 244.3 274.1 243.6Q274.4 243 274.4 241Q274.5 239 273.8 236.1Q273.2 233.2 272.5 231.5Q271.8 229.8 270.6 228Q269.4 226.2 267.3 224.2Q265.3 222.2 260.6 219.4Q255.9 216.6 250.3 214.7Q244.7 212.8 242.9 212.7Q241.1 212.5 237.5 214.4Q233.9 216.4 228.9 217.8Q223.8 219.2 217.4 220.3Q211 221.3 206 221.5Q201 221.7 195 221.6Q189 221.4 184.6 220.8Q180.1 220.2 173.8 218.6Q167.4 217.1 162.1 214.8Q156.8 212.6 155 212.7Z"/></symbol>
+  <symbol id="wordmark" viewBox="23 7 358 92"><path fill="currentColor" fill-rule="evenodd" d="M265 9.5Q266.5 9 267.8 9.2Q269.1 9.3 270.5 9.9Q271.9 10.5 273.2 11.8Q274.4 13.1 274.9 14.6Q275.4 16 275.3 17.4Q275.2 18.8 274.5 20.1Q273.9 21.4 272.8 22.3Q271.8 23.3 270.4 23.9Q269 24.4 267 24.4Q265.1 24.3 263.7 23.7Q262.4 23.1 261.2 21.8Q260 20.5 259.6 19.2Q259.2 18 259.4 16.1Q259.6 14.1 260.4 12.9Q261.2 11.6 262.3 10.8Q263.5 10 265 9.5ZM236.8 45.1Q236.9 13.3 237.5 12.9Q238.1 12.6 239 12.5Q240 12.5 244 12.5Q248 12.5 249 12.9Q250 13.3 250 45.3Q249.9 77.4 248.9 77.8Q248 78.3 243 78.2Q238.1 78.2 237.5 77.9Q236.9 77.7 236.8 77.3Q236.7 76.9 236.8 45.1ZM36.6 31.1Q39.7 30.1 42.8 29.9Q46 29.7 49.4 30.2Q52.8 30.8 56.2 32.3Q59.7 33.8 60.4 34.9Q61.1 36 60 38.2Q58.8 40.3 57.4 41.8Q55.9 43.3 52.4 42Q48.9 40.7 46.5 40.6Q44 40.4 42.1 40.6Q40.2 40.8 39 42Q37.7 43.2 37.9 44.4Q38 45.5 38.8 46.2Q39.7 46.9 45.2 48.3Q50.8 49.8 54.2 51.3Q57.7 52.8 59.3 54.3Q60.8 55.7 61.6 57.4Q62.4 59.1 62.7 61.5Q63 64 62.8 66Q62.5 68 61.4 70.4Q60.3 72.8 59.3 73.8Q58.2 74.7 56.4 75.9Q54.5 77 53.1 77.6Q51.7 78.1 49.2 78.6Q46.6 79 43.8 79.1Q41.1 79.1 38.1 78.7Q35.2 78.2 31.5 76.5Q27.7 74.9 26.2 73.4Q24.8 71.9 25.9 69.7Q27.1 67.6 28.6 66.1Q30.1 64.5 30.9 64.6Q31.7 64.7 35.2 66.3Q38.7 67.9 40.3 68.2Q42 68.4 44.4 68.3Q46.8 68.2 48.2 67.6Q49.5 67 49.9 66.4Q50.4 65.8 50.3 64.5Q50.3 63.2 49.6 62.3Q48.9 61.5 42.1 59.4Q35.2 57.3 33.6 56.4Q31.9 55.6 30 54Q28.1 52.4 27.1 50.4Q26.1 48.3 25.9 45.2Q25.7 42 26.9 39.3Q28.1 36.6 29.3 35.3Q30.6 34 32 33Q33.5 32 36.6 31.1ZM144 31Q146.6 30.1 149.8 29.9Q153 29.7 155.4 30.2Q157.8 30.7 160.1 31.9Q162.4 33.1 164.7 35.3Q167 37.4 168.6 39.9Q170.2 42.3 171.2 45.2Q172.3 48.1 172.6 51.1Q172.9 54 172.6 57.4Q172.2 60.8 171.5 63.1Q170.8 65.3 169.4 67.9Q167.9 70.4 166.2 72.2Q164.5 74 163 75Q161.6 76.1 158.8 77.3Q156 78.5 154.4 78.8Q152.9 79.1 150.5 79.1Q148.1 79.1 144.7 78.2Q141.2 77.3 139.1 75.7Q137 74.1 136.7 75Q136.4 76 136.4 79.5Q136.4 83 136.4 89Q136.4 95 136.1 95.6Q135.8 96.3 130.4 96.5Q125 96.6 124 96.2Q123 95.9 123.1 64Q123.2 32 123.4 31.6Q123.5 31.2 124.3 30.9Q125 30.6 129.9 30.7Q134.8 30.8 135.2 31.4Q135.6 32 135.8 33.4Q135.9 34.7 136.4 34.9Q136.8 35.1 139.1 33.5Q141.3 31.9 144 31ZM201.4 30.8Q203.6 30.1 206.3 29.9Q209 29.7 211.8 30.3Q214.7 30.9 217 32Q219.3 33.2 221.4 35.1Q223.5 37 225.4 40.1Q227.3 43.2 228.3 46.1Q229.2 49.1 229.4 52.1Q229.6 55 229.5 57.5Q229.3 59.9 228.7 61.8Q228.2 63.7 226.7 66.7Q225.2 69.7 223.6 71.6Q222 73.5 220.3 74.8Q218.6 76.1 215.8 77.3Q213 78.4 209.1 78.8Q205.2 79.1 202.1 78.3Q199 77.5 196.5 75.7Q194 74 193.7 75Q193.5 76 193.5 79Q193.5 82 193.5 88.5Q193.5 95 193.2 95.7Q192.8 96.3 187.4 96.5Q182 96.6 181.3 96.2Q180.6 95.8 180.4 95.4Q180.3 95 180.4 63.5Q180.5 32 180.6 31.7Q180.7 31.3 181.4 31Q182 30.7 187 30.7Q191.9 30.8 192.4 31.1Q193 31.5 193.5 33.3Q194 35 196.6 33.3Q199.1 31.6 201.4 30.8ZM303.7 30.6Q305.7 30.1 308.3 29.9Q311 29.7 313.4 30.2Q315.8 30.7 318.4 32.6Q321 34.5 322.6 36.9Q324.2 39.3 325.2 43.2Q326.2 47 326.1 62.3Q326 77.5 325 77.9Q324 78.3 319.5 78.3Q315 78.3 314.4 78Q313.8 77.7 313.6 64.9Q313.3 52 312.8 49.1Q312.3 46.2 311.3 44.8Q310.2 43.3 309 42.5Q307.8 41.8 305.4 41.7Q303 41.6 301.6 42.1Q300.2 42.7 298.7 44.2Q297.2 45.7 296.4 47.9Q295.7 50 295.5 63.9Q295.3 77.7 294.6 78Q294 78.3 288.6 78.2Q283.3 78.1 283 77.5Q282.6 76.9 282.6 76Q282.5 75 282.7 53.1Q282.8 31.3 283.9 30.9Q285 30.6 289.9 30.7Q294.7 30.8 295.4 33Q296 35.1 298.8 33.1Q301.6 31.1 303.7 30.6ZM349.4 31Q352.3 30 355.7 29.8Q359 29.6 361.5 30Q364 30.4 366.4 31.5Q368.8 32.6 370.8 34.2Q372.8 35.7 374.6 37.9Q376.3 40.2 377.3 42.7Q378.3 45.2 378.8 48.1Q379.4 51 379.5 54Q379.5 57 379.1 57.6Q378.8 58.3 377.9 58.5Q377 58.6 362.5 58.6Q348 58.7 347.4 59Q346.8 59.3 346.8 59.6Q346.7 60 347.2 61.4Q347.8 62.7 349.5 64.5Q351.2 66.3 354.1 67.3Q357 68.3 358.5 68.3Q359.9 68.2 361.5 67.8Q363 67.4 366 65.6Q369.1 63.9 370.2 64.5Q371.4 65.1 373.7 67.3Q376 69.5 376 70.5Q376 71.5 374.4 72.9Q372.8 74.4 371 75.5Q369.2 76.7 365.1 77.9Q361 79.2 357.6 79.2Q354.2 79.1 350.4 78Q346.5 77 343.6 74.9Q340.7 72.7 338.8 70.2Q336.8 67.7 335.7 65.3Q334.7 62.9 334.1 59.4Q333.5 56 333.6 53.5Q333.7 51 334.7 47.1Q335.8 43.3 336.6 41.6Q337.5 40 339.6 37.6Q341.7 35.1 344 33.6Q346.4 32 349.4 31ZM70.6 35.1Q70.8 31.3 71.4 31Q72 30.7 76.5 30.6Q81 30.6 82 30.9Q83.1 31.3 83.3 46.1Q83.6 61 84.5 63Q85.5 65 87.3 66.1Q89.2 67.3 91.1 67.4Q93 67.5 94.5 67Q95.9 66.5 97.2 65.2Q98.5 64 99.3 62.4Q100.2 60.8 100.3 46.9Q100.5 33 100.9 31.9Q101.3 30.8 106.6 30.7Q112 30.7 112.6 31Q113.2 31.3 113.4 39.1Q113.6 47 113.4 62.4Q113.3 77.7 112.6 78Q112 78.3 106.6 78.2Q101.3 78.1 100.7 76Q100 73.9 97.9 75.6Q95.7 77.2 93.2 78.2Q90.8 79.1 88.4 79.1Q86 79.2 83.6 78.7Q81.2 78.2 79 77Q76.7 75.8 75.4 74.6Q74.1 73.4 73.4 72.1Q72.6 70.8 71.7 67.9Q70.7 64.9 70.5 52Q70.4 39 70.6 35.1ZM260.6 54.1Q260.6 31.3 261.3 30.9Q262 30.6 266.5 30.6Q271 30.6 271.8 30.8Q272.7 30.9 273 31.5Q273.3 32.1 273.2 54.9Q273.2 77.7 272.6 78Q272 78.2 267 78.2Q262 78.3 261.4 78Q260.7 77.7 260.6 77.3Q260.5 77 260.6 54.1ZM356.1 40.6Q354.2 40.8 352.8 41.4Q351.5 42 350.5 43Q349.4 43.9 348.6 45.1Q347.8 46.3 347.4 47.6Q347 48.9 348 49.2Q349 49.6 354 49.5Q359 49.4 362.4 49.3Q365.7 49.2 366 48.6Q366.2 48 365.7 46.6Q365.3 45.2 364.4 44.1Q363.5 43 362.1 42Q360.6 41 359.3 40.7Q358 40.5 356.1 40.6ZM147.1 41.7Q144.3 41.9 142.4 43Q140.6 44.1 139.1 46.1Q137.7 48.2 137.1 50.1Q136.6 52 136.7 55.4Q136.8 58.7 138 61.1Q139.1 63.4 140.5 64.5Q141.8 65.7 143.9 66.5Q146 67.4 148.7 67.1Q151.4 66.9 153.3 65.8Q155.3 64.7 156.6 63.1Q157.9 61.4 158.6 59.2Q159.4 57 159.3 54.1Q159.2 51.2 158.2 48.7Q157.2 46.3 155.7 44.8Q154.2 43.2 152.1 42.4Q150 41.5 147.1 41.7ZM204.5 41.6Q202.1 41.7 199.9 42.9Q197.7 44.2 196.2 46.2Q194.7 48.2 194.1 50.1Q193.6 52 193.7 55.4Q193.8 58.8 194.7 60.8Q195.6 62.8 196.9 64.1Q198.2 65.4 200.1 66.3Q202.1 67.3 205 67.3Q207.8 67.3 210.1 66Q212.3 64.8 213.6 63.1Q214.9 61.3 215.6 59.1Q216.4 57 216.3 54.1Q216.2 51.2 215.6 49.4Q214.9 47.6 213.8 46.2Q212.7 44.8 211.6 43.9Q210.5 43 208.7 42.3Q207 41.5 204.5 41.6Z"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
 
-    <!-- Navigation Header -->
-    <header class="header" role="banner">
-        <nav class="navbar" aria-label="Main navigation">
-            <div class="navbar-container">
-                <div class="navbar-logo">
-                    <a href="#home" aria-label="suppline - Self-hosted image intake gateway for Kubernetes">suppline</a>
-                </div>
-                <button class="hamburger" id="hamburger" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="navMenu">
-                    <span aria-hidden="true"></span>
-                    <span aria-hidden="true"></span>
-                    <span aria-hidden="true"></span>
-                </button>
-                <ul class="nav-menu" id="navMenu" role="menubar">
-                    <li class="nav-item" role="none"><a href="#in-production" class="nav-link" role="menuitem">In production</a></li>
-                    <li class="nav-item" role="none"><a href="#pipeline" class="nav-link" role="menuitem">How it works</a></li>
-                    <li class="nav-item" role="none"><a href="#features" class="nav-link" role="menuitem">Features</a></li>
-                    <li class="nav-item" role="none"><a href="#architecture" class="nav-link" role="menuitem">Architecture</a></li>
-                    <li class="nav-item" role="none"><a href="#policy" class="nav-link" role="menuitem">Policy</a></li>
-                    <li class="nav-item" role="none"><a href="#getting-started" class="nav-link" role="menuitem">Quick start</a></li>
-                    <li class="nav-item" role="none"><a href="https://github.com/daimoniac/suppline" class="nav-link" role="menuitem" target="_blank" rel="noopener noreferrer">GitHub <span aria-label="opens in new window"></span></a></li>
-                </ul>
-            </div>
-        </nav>
-    </header>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="suppline home">
+      <svg class="brand-crab" aria-hidden="true"><use href="#crab"/></svg>
+      <svg class="brand-word" aria-hidden="true"><use href="#wordmark"/></svg>
+    </a>
+    <nav aria-label="Main">
+      <ul>
+        <li class="nav-text"><a href="#how">How it works</a></li>
+        <li class="nav-text"><a href="#faq">FAQ</a></li>
+        <li class="nav-text"><a href="https://github.com/daimoniac/suppline#documentation">Docs</a></li>
+        <li><a href="https://github.com/daimoniac/suppline">GitHub</a></li>
+        <li><a class="btn btn-signal btn-sm" href="#try">Try it</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
 
-    <main id="main-content">
-        <!-- Hero Section -->
-        <section id="home" class="hero" aria-label="Hero section">
-            <div class="hero-content">
-                <div class="hero-icon-wrapper">
-                    <img src="suppline-icon-only.png" alt="suppline logo" class="hero-icon">
-                </div>
-                <h1 class="hero-title">suppline</h1>
-                <p class="hero-tagline">Self-hosted image intake gateway for Kubernetes</p>
-                <p class="hero-description">
-                    Your cluster runs dozens of third-party images you didn't build — each one a pull from someone
-                    else's registry, on someone else's uptime, with a CVE list nobody has reviewed since the day it
-                    was deployed. suppline is the gate in front of that.
-                </p>
-                <ol class="hero-flow" aria-label="Pipeline stages">
-                    <li>Mirror</li>
-                    <li>Scan</li>
-                    <li>Gate</li>
-                    <li>Attest</li>
-                    <li>Run</li>
-                </ol>
-                <div class="hero-ctas" role="group" aria-label="Call to action buttons">
-                    <a href="#getting-started" class="cta-button cta-primary">Try the eval</a>
-                    <a href="https://github.com/daimoniac/suppline" class="cta-button cta-secondary" target="_blank" rel="noopener noreferrer">View on GitHub <span aria-label="opens in new window"></span></a>
-                </div>
-                <p class="hero-meta">Apache&nbsp;2.0 &middot; one Go binary &middot; SQLite state &middot; no SaaS dependency &middot; air-gap compatible</p>
-                <p class="hero-reference">
-                    Used in production at
-                    <a href="#in-production">SocialHub</a>
-                </p>
-            </div>
-        </section>
-
-        <!-- Production reference — SocialHub -->
-        <section id="in-production" class="reference socialhub-ci" aria-label="Used in production at SocialHub">
-            <div class="container">
-                <p class="reference-eyebrow">Used in production</p>
-                <figure class="reference-card">
-                    <blockquote class="reference-quote">
-                        <p>
-                            “Before suppline, every third-party image meant another glue script — mirror here, scan
-                            there, hope admission catches up. Now we have one gate: our registry, our policy, signed
-                            attestations. Clusters only run what passed.”
-                        </p>
-                    </blockquote>
-                    <figcaption class="reference-attribution">
-                        <a class="reference-logo-link" href="https://www.socialhub.io" target="_blank" rel="noopener noreferrer">
-                            <img
-                                class="reference-logo"
-                                src="images/socialhub/logo-grey.svg"
-                                width="180"
-                                height="50"
-                                alt="SocialHub"
-                            >
-                        </a>
-                        <div class="reference-meta">
-                            <cite class="reference-cite">Platform Engineering</cite>
-                            <span class="reference-org">SocialHub · maloon GmbH</span>
-                            <a class="reference-cta" href="https://www.socialhub.io" target="_blank" rel="noopener noreferrer">
-                                www.socialhub.io <span aria-label="opens in new window"></span>
-                            </a>
-                        </div>
-                    </figcaption>
-                    <p class="reference-context">
-                        SocialHub runs suppline as the intake gate for third-party images — continuous mirror → Trivy
-                        scan → CEL policy → Sigstore attestations, with cluster admission verifying the verdict.
-                    </p>
-                </figure>
-            </div>
-        </section>
-
-        <!-- Pipeline / How it works -->
-        <section id="pipeline" class="pipeline" aria-label="How suppline works">
-            <div class="container">
-                <h2>How it works</h2>
-                <p class="section-lead">
-                    suppline continuously mirrors upstream images into <strong>your</strong> registry, scans every
-                    digest, evaluates a policy you wrote, and publishes signed attestations. Clusters then pull only
-                    from the mirror — and can refuse to run anything without a valid, fresh attestation.
-                </p>
-                <ol class="pipeline-grid" role="list">
-                    <li class="pipeline-stage" role="listitem">
-                        <h3>Mirror</h3>
-                        <p>Your <code>suppline.yml</code> sync rules drive regsync, which keeps your registry in step with the upstream repositories you chose.</p>
-                    </li>
-                    <li class="pipeline-stage" role="listitem">
-                        <h3>Scan</h3>
-                        <p>The watcher spots new or changed digests and enqueues them. Trivy produces an SBOM and the vulnerability set.</p>
-                    </li>
-                    <li class="pipeline-stage" role="listitem">
-                        <h3>Gate</h3>
-                        <p>Active VEX exemptions are applied, then your CEL policy decides: <em>passed</em>, <em>failed</em>, or <em>pending</em>.</p>
-                    </li>
-                    <li class="pipeline-stage" role="listitem">
-                        <h3>Attest</h3>
-                        <p>cosign signs SBOM, vulnerability, VEX and SCAI attestations into the registry, right next to the image.</p>
-                    </li>
-                    <li class="pipeline-stage" role="listitem">
-                        <h3>Run</h3>
-                        <p>Your cluster pulls from the mirror, and Kyverno or OPA verifies the attestation before a pod starts.</p>
-                    </li>
-                </ol>
-                <p class="section-note">
-                    Unchanged digests are rescanned on an interval, so an image that was clean last month gets
-                    re-judged against today's vulnerability data.
-                    <a href="https://github.com/daimoniac/suppline/blob/main/docs/STATE_MACHINE.md" target="_blank" rel="noopener noreferrer">See the full image lifecycle <span aria-label="opens in new window"></span></a>
-                </p>
-            </div>
-        </section>
-
-        <!-- Features Section -->
-        <section id="features" class="features" aria-label="Core features">
-            <div class="container">
-                <h2>Core Features</h2>
-                <div class="features-grid" role="list">
-                    <article class="feature-card" role="listitem">
-                        <div class="feature-icon" aria-hidden="true">
-                            <img src="images/icons/mirroring.svg" alt="">
-                        </div>
-                        <h3>Continuous Mirroring</h3>
-                        <p>Keep third-party images in your own registry with regsync, so upstream outages, rate limits and deleted tags stop breaking deploys.</p>
-                    </article>
-
-                    <article class="feature-card" role="listitem">
-                        <div class="feature-icon" aria-hidden="true">
-                            <img src="images/icons/scanning.svg" alt="">
-                        </div>
-                        <h3>Scanning &amp; SBOMs</h3>
-                        <p>Trivy scans every digest and generates an SBOM. Smart rescanning reacts to digest changes and configurable intervals.</p>
-                    </article>
-
-                    <article class="feature-card" role="listitem">
-                        <div class="feature-icon" aria-hidden="true">
-                            <img src="images/icons/policy.svg" alt="">
-                        </div>
-                        <h3>CEL Policy Engine</h3>
-                        <p>Express your gate as a CEL expression, with per-repository overrides and an optional hold on images that are too freshly released to trust.</p>
-                    </article>
-
-                    <article class="feature-card" role="listitem">
-                        <div class="feature-icon" aria-hidden="true">
-                            <img src="images/icons/vex.svg" alt="">
-                        </div>
-                        <h3>Expiring VEX Exemptions</h3>
-                        <p>Exempt a CVE with a state, justification and an expiry date, so accepted risks resurface for review instead of living forever.</p>
-                    </article>
-
-                    <article class="feature-card" role="listitem">
-                        <div class="feature-icon" aria-hidden="true">
-                            <img src="images/icons/attestation.svg" alt="">
-                        </div>
-                        <h3>Sigstore Attestations</h3>
-                        <p>cosign signs SBOM, vulnerability, VEX and SCAI attestations with your own key — and suppline generates the matching Kyverno policy for you.</p>
-                    </article>
-
-                    <article class="feature-card" role="listitem">
-                        <div class="feature-icon" aria-hidden="true">
-                            <img src="images/icons/runtime.svg" alt="">
-                        </div>
-                        <h3>Runtime Awareness</h3>
-                        <p>An optional cluster agent reports which images are actually running, so you can tell a backlog item from a live incident.</p>
-                    </article>
-
-                    <article class="feature-card" role="listitem">
-                        <div class="feature-icon" aria-hidden="true">
-                            <img src="images/icons/api.svg" alt="">
-                        </div>
-                        <h3>REST API &amp; Dashboard</h3>
-                        <p>Query scans, vulnerabilities, repositories and VEX state, trigger rescans, or re-evaluate policy — from the UI or straight over HTTP.</p>
-                    </article>
-
-                    <article class="feature-card" role="listitem">
-                        <div class="feature-icon" aria-hidden="true">
-                            <img src="images/icons/persistence.svg" alt="">
-                        </div>
-                        <h3>Auditable History</h3>
-                        <p>SQLite keeps every scan, verdict and exemption, so you can show what was known about an image at the moment it was admitted.</p>
-                    </article>
-
-                    <article class="feature-card" role="listitem">
-                        <div class="feature-icon" aria-hidden="true">
-                            <img src="images/icons/observability.svg" alt="">
-                        </div>
-                        <h3>Observability</h3>
-                        <p>Prometheus metrics, structured JSON logs and component health checks, including how many failing images are live in your clusters.</p>
-                    </article>
-
-                    <article class="feature-card" role="listitem">
-                        <div class="feature-icon" aria-hidden="true">
-                            <img src="images/icons/airgap.svg" alt="">
-                        </div>
-                        <h3>Air-Gap Compatible</h3>
-                        <p>No external service is required at runtime. Mirror once, then scan, gate and attest entirely inside an isolated network.</p>
-                    </article>
-                </div>
-            </div>
-        </section>
-
-        <!-- Benefits Section -->
-        <section id="benefits" class="benefits" aria-label="Benefits of an image intake gateway">
-            <div class="container">
-                <h2>Why Run an Intake Gateway?</h2>
-                <div class="benefits-grid" role="list">
-                    <div class="benefit-item" role="listitem">
-                        <h3>Availability you control</h3>
-                        <p>Clusters pull from your registry, not from a vendor's. An upstream outage or a rate limit is no longer your outage.</p>
-                    </div>
-                    <div class="benefit-item" role="listitem">
-                        <h3>Every image reviewed, continuously</h3>
-                        <p>Not once at onboarding. Digests are rescanned on an interval, and new upstream tags enter the same gate automatically.</p>
-                    </div>
-                    <div class="benefit-item" role="listitem">
-                        <h3>Policy as code</h3>
-                        <p>A CEL expression in version control beats a wiki page. Exemptions carry a justification and an expiry date.</p>
-                    </div>
-                    <div class="benefit-item" role="listitem">
-                        <h3>A verdict that holds</h3>
-                        <p>Admission control verifies a signed attestation, so the gate keeps working even when suppline itself is down.</p>
-                    </div>
-                    <div class="benefit-item" role="listitem">
-                        <h3>Audit answers on hand</h3>
-                        <p>Which images fail policy, which of those are running in production, and what was known at the time — all in your own database.</p>
-                    </div>
-                    <div class="benefit-item" role="listitem">
-                        <h3>Air-gap and egress friendly</h3>
-                        <p>Mirror once and deploy into isolated networks, while cutting repeated egress traffic to public registries.</p>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- Screenshots Section -->
-        <section id="screenshots" class="screenshots" aria-label="Dashboard preview gallery">
-            <div class="container">
-                <h2>Dashboard Preview</h2>
-                <div class="gallery" role="region" aria-label="Image gallery">
-                    <div class="gallery-column">
-                        <figure class="gallery-item" data-index="0">
-                            <img 
-                                data-src="dashboard-overview.png" 
-                                src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'%3E%3Crect fill='%23f3f4f6' width='400' height='300'/%3E%3C/svg%3E"
-                                alt="suppline Security Dashboard showing policy failures, VEX statements, compliance status and vulnerability breakdown"
-                                class="gallery-image"
-                                role="button"
-                                tabindex="0"
-                                aria-label="Security Dashboard - click to view full size">
-                            <figcaption>Security Dashboard</figcaption>
-                        </figure>
-                        <figure class="gallery-item" data-index="1">
-                            <img 
-                                data-src="repositories-overview.png" 
-                                src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'%3E%3Crect fill='%23f3f4f6' width='400' height='300'/%3E%3C/svg%3E"
-                                alt="suppline Repositories page listing mirrored images with vulnerability counts, policy status and rescan actions"
-                                class="gallery-image"
-                                role="button"
-                                tabindex="0"
-                                aria-label="Repositories - click to view full size">
-                            <figcaption>Repositories</figcaption>
-                        </figure>
-                    </div>
-                    <figure class="gallery-item gallery-item-tall" data-index="2">
-                        <img 
-                            data-src="scan-detail.png" 
-                            src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'%3E%3Crect fill='%23f3f4f6' width='400' height='300'/%3E%3C/svg%3E"
-                            alt="suppline Scan Detail page for a failed image showing SBOM and vulnerability attestations plus critical CVE findings with fix versions"
-                            class="gallery-image"
-                            role="button"
-                            tabindex="0"
-                            aria-label="Scan Detail - click to view full size">
-                        <figcaption>Scan Detail</figcaption>
-                    </figure>
-                </div>
-            </div>
-        </section>
-
-        <!-- Lightbox Modal -->
-        <div id="lightbox" class="lightbox" role="dialog" aria-label="Image viewer" aria-hidden="true" aria-modal="true">
-            <div class="lightbox-content">
-                <button class="lightbox-close" aria-label="Close image viewer">&times;</button>
-                <button class="lightbox-prev" aria-label="Previous image">&#10094;</button>
-                <img id="lightbox-image" src="" alt="" class="lightbox-image">
-                <button class="lightbox-next" aria-label="Next image">&#10095;</button>
-                <div class="lightbox-caption" id="lightbox-caption" aria-live="polite"></div>
-                <div class="lightbox-counter" id="lightbox-counter" aria-live="polite"></div>
-            </div>
+<main id="main">
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-text">
+        <p class="eyebrow">Image gate for Kubernetes · self-hosted · Apache 2.0</p>
+        <h1>Stop exploitable images before they run in Kubernetes</h1>
+        <p class="lead">Which third-party images in your clusters have a known-exploited CVE right now? suppline knows, every day, and stops the next one at the gate. It mirrors the images you depend on, rescans every digest, and signs a verdict that Kyverno checks before a pod starts.</p>
+        <p class="actions">
+          <a class="btn btn-signal" href="#try">Try it in a few minutes</a>
+          <a class="btn btn-ghost" href="https://github.com/daimoniac/suppline">View on GitHub</a>
+        </p>
+        <ul class="facts">
+          <li>One Go binary, PostgreSQL and Trivy</li>
+          <li>No SaaS, no phone-home</li>
+          <li>In production at <a href="https://www.socialhub.io">SocialHub</a></li>
+        </ul>
+      </div>
+      <figure class="manifest" aria-labelledby="manifest-caption">
+        <svg class="manifest-crab" aria-hidden="true"><use href="#crab"/></svg>
+        <div class="manifest-card">
+          <div class="manifest-head"><span>cluster/prod · running</span><span>example</span></div>
+          <ol>
+            <li><span class="ref">acme/web:2.14.0</span><span class="why">0 critical · 0 known-exploited</span><span class="stamp pass">Passed</span></li>
+            <li><span class="ref">acme/cache:7.2.4</span><span class="why">CVE on the CISA KEV list · 3 pods</span><span class="stamp fail">Failed</span></li>
+            <li><span class="ref">acme/gateway:3.9.1</span><span class="why">new upstream release · cooldown 31h left</span><span class="stamp hold">Held</span></li>
+            <li><span class="ref">acme/worker:1.8.0</span><span class="why">declares a known-malicious npm package</span><span class="stamp fail">Failed</span></li>
+          </ol>
+          <figcaption id="manifest-caption" class="manifest-foot">Verdicts signed with cosign · verified by Kyverno at admission</figcaption>
         </div>
+      </figure>
+    </div>
+  </section>
 
-        <!-- Architecture Section -->
-        <section id="architecture" class="architecture" aria-label="System architecture">
-            <div class="container">
-                <h2>Architecture</h2>
-                <div class="architecture-content">
-                    <img src="images/architecture-diagram.svg" alt="suppline architecture diagram: regsync mirrors remote registries into a local registry, the watcher and queue feed a worker pipeline that scans with Trivy, evaluates CEL policy and signs cosign attestations back into the registry, results are persisted in SQLite and exposed through the API, dashboard and metrics, while Kubernetes pulls verified images and an optional cluster agent reports what is actually running" class="architecture-diagram">
-                    <div class="architecture-description">
-                        <h3>Pipeline Components</h3>
-                        <ul role="list">
-                            <li role="listitem"><strong>Mirror:</strong> regsync syncs the source and target pairs defined in <code>suppline.yml</code> into your registry</li>
-                            <li role="listitem"><strong>Watcher:</strong> polls the local registry and decides what needs scanning from digest, scan history and rescan interval</li>
-                            <li role="listitem"><strong>Queue:</strong> holds scan tasks, deduplicated by digest</li>
-                            <li role="listitem"><strong>Scanner:</strong> Trivy produces the SBOM and vulnerability set for each digest</li>
-                            <li role="listitem"><strong>Policy Engine:</strong> applies active VEX exemptions, then evaluates your CEL expression</li>
-                            <li role="listitem"><strong>Attestor:</strong> cosign signs SBOM, vulnerability, VEX and SCAI attestations into the registry</li>
-                            <li role="listitem"><strong>State Store:</strong> SQLite keeps scan history, verdicts and runtime usage</li>
-                            <li role="listitem"><strong>Interfaces:</strong> REST API with Swagger, web dashboard, Prometheus metrics and health checks</li>
-                            <li role="listitem"><strong>Admission:</strong> Kyverno or OPA verifies the SCAI attestation in your cluster, using a policy suppline generates</li>
-                        </ul>
-                        <p class="architecture-note">
-                            One Go binary runs the watcher, queue, workers and API. The only required companions are a
-                            Trivy server and your registry.
-                        </p>
-                    </div>
-                </div>
-            </div>
-        </section>
+  <section class="problem" aria-labelledby="problem-title">
+    <div class="wrap">
+      <p class="kicker">The problem</p>
+      <h2 id="problem-title">Scanned once is not scanned</h2>
+      <p class="intro">Most teams scan what they build, in CI, once. The images they pull, such as databases, ingress controllers and operators, get a look on the day they are deployed, if at all.</p>
+      <div class="cards">
+        <article class="card">
+          <h3>Clean on Monday, exploitable on Friday</h3>
+          <p>A digest never changes. Its CVE list does. Without rescans, an image that passed last month is still trusted today.</p>
+        </article>
+        <article class="card">
+          <h3>Thousands of findings, a few that matter</h3>
+          <p>Severity alone buries you. What needs action today is a CVE attackers already use, in an image that is actually running.</p>
+        </article>
+        <article class="card">
+          <h3>Nothing between a tag and your cluster</h3>
+          <p>A compromised upstream release, a deleted tag or a Docker Hub outage goes straight into production.</p>
+        </article>
+      </div>
+    </div>
+  </section>
 
-        <!-- Policy Section -->
-        <section id="policy" class="policy" aria-label="Policy as code">
-            <div class="container">
-                <h2>Policy as Code</h2>
-                <p class="section-lead">
-                    Mirroring rules and security policy live in one file, so what you mirror and what you allow are
-                    reviewed together. Vulnerability counts exclude anything an active VEX statement exempts.
-                </p>
-                <div class="policy-grid">
-                    <div class="policy-pane">
-                        <h3>Gate images in <code>suppline.yml</code></h3>
-<pre><code>defaults:
-  rescanInterval: 7d
-  policy:
-    expression: "criticalCount == 0"
-    failureMessage: "critical vulnerabilities found"
+  <section class="how" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <p class="kicker">How it works</p>
+      <h2 id="how-title">Five stations between upstream and your pods</h2>
+      <p class="intro">suppline uses tools you already know, Trivy, cosign and Kyverno, and replaces the scripts and cron jobs between them.</p>
+      <ol class="dock">
+        <li><span class="n">01</span><h3>Mirror</h3><p>Copies the repositories you list into your own registry. Brand-new upstream releases wait out a cooldown first.</p></li>
+        <li><span class="n">02</span><h3>Scan</h3><p>Trivy scans every digest and writes an SBOM. Digests are rescanned on an interval, and the day CISA lists a CVE they carry.</p></li>
+        <li><span class="n">03</span><h3>Gate</h3><p>A CEL policy in Git decides. The default fails criticals and known-exploited highs. A known-malicious package always fails.</p></li>
+        <li><span class="n">04</span><h3>Attest</h3><p>cosign signs the verdict, SBOM and vulnerability report into the registry, next to the image, with an expiry.</p></li>
+        <li><span class="n">05</span><h3>Run</h3><p>Kyverno verifies the signed verdict before a pod starts. If suppline is down, the gate still holds.</p></li>
+      </ol>
+      <ul class="stack" aria-label="Works with">
+        <li>Trivy</li><li>cosign · Sigstore</li><li>Kyverno</li><li>OPA</li><li>Harbor</li><li>any OCI registry</li><li>Prometheus</li><li>GitOps</li>
+      </ul>
+      <p class="more"><a href="https://github.com/daimoniac/suppline/blob/main/docs/COMPARISON.md">How suppline compares to Trivy Operator, Harbor and Kyverno alone</a></p>
+    </div>
+  </section>
 
+  <section class="adopt" aria-labelledby="adopt-title">
+    <div class="wrap">
+      <p class="kicker">Adoption</p>
+      <h2 id="adopt-title">Useful in week one. Enforced when you are ready.</h2>
+      <div class="adopt-grid">
+        <ol class="adopt-list">
+          <li><h3>Start from what runs</h3><p>The cluster agent reports the images each cluster runs, and suppline turns that list into mirror entries.</p></li>
+          <li><h3>No policy to write</h3><p>The built-in default is strict enough to matter and loose enough to turn on now.</p></li>
+          <li><h3>No manifests to change</h3><p>A generated Kyverno policy points pods at your mirror. Your Git repository stays as written.</p></li>
+          <li><h3>Report first, then deny</h3><p>The admission policy starts in Audit. Switch it to Deny when the reports are clean.</p></li>
+          <li><h3>Exceptions that expire</h3><p>Accept a risk with a VEX statement in Git, with a reason and an end date. Optional automated triage drafts them from evidence. Known-exploited CVEs stay with a person by default.</p></li>
+        </ol>
+        <div class="adopt-code">
+          <pre><code><span class="c"># suppline.yml is a regsync config</span>
 sync:
   - source: nginx
-    target: myregistry.com/nginx
+    target: registry.internal/nginx
     type: repository
-    cooldown: 72h
-    policy:
-      expression: "criticalCount == 0 &amp;&amp; highCount &lt;= 5"
-    vex:
-      - id: CVE-2024-56171
-        state: not_affected
-        justification: vulnerable_code_not_present
-        detail: "Not reachable in our configuration"
-        expires_at: 2026-12-31T23:59:59Z</code></pre>
-                        <p class="policy-note">
-                            <code>cooldown</code> holds brand-new upstream releases until they have
-                            been public long enough to trust — useful when an upstream release is compromised and
-                            pulled within hours.
-                        </p>
-                    </div>
-                    <div class="policy-pane">
-                        <h3>Enforce the verdict in your cluster</h3>
-<pre><code>curl -s localhost:8080/api/v1/integration/kyverno/policy \
-  &gt; suppline-policy.yaml
-
-kubectl apply -f suppline-policy.yaml</code></pre>
-                        <p class="policy-note">
-                            The generated <code>ClusterPolicy</code> admits a pod only when the SCAI attestation is
-                            signed by your key, reports a passing scan status, and has not expired — a stale verdict
-                            fails closed. It ships in <em>Audit</em> mode so you can watch before you block.
-                        </p>
-                        <h3>Only block what you can act on</h3>
-<pre><code>expression: |
-  vulnerabilities.filter(v,
-    v.severity == "CRITICAL" &amp;&amp;
-    v.fixedVersion != "" &amp;&amp;
-    !v.exempted
-  ).size() == 0</code></pre>
-                        <p class="policy-note">
-                            Available variables include <code>criticalCount</code>, <code>highCount</code>,
-                            <code>mediumCount</code>, <code>lowCount</code>, <code>exemptedCount</code>,
-                            <code>vulnerabilities</code> and <code>imageRef</code>.
-                        </p>
-                    </div>
-                </div>
-                <div class="policy-cta">
-                    <a href="https://github.com/daimoniac/suppline/blob/main/docs/POLICY.md" class="cta-button cta-primary" target="_blank" rel="noopener noreferrer">Read the Policy Guide <span aria-label="opens in new window"></span></a>
-                </div>
-            </div>
-        </section>
-
-        <!-- Getting Started Section — zero-cred eval quick start -->
-        <section id="getting-started" class="getting-started" aria-label="Eval quick start">
-            <div class="container">
-                <h2>Try it in one afternoon</h2>
-                <p class="section-lead">
-                    No credentials, no clone, no build. Bundled throwaway registry, demo pass + fail policies, and
-                    auto-generated cosign keys. Watch one image pass (with attestations) and one fail.
-                </p>
-                <div class="getting-started-content">
-                    <ol class="steps" role="list">
-                        <li role="listitem">
-                            <h3>Download and start</h3>
-                            <p>First boot pulls images and Trivy’s DB — give it a few minutes.</p>
-                            <pre><code>curl -fsSLO https://github.com/daimoniac/suppline/releases/latest/download/docker-compose.eval.yml
-docker compose -f docker-compose.eval.yml up -d</code></pre>
-                        </li>
-                        <li role="listitem">
-                            <h3>Open the UI</h3>
-                            <p>Go to <code>http://localhost:8080</code> and log in with API key <code>demo</code>.</p>
-                        </li>
-                        <li role="listitem">
-                            <h3>Confirm the gate</h3>
-                            <p>
-                                Wait until repositories <code>demo-pass</code> and <code>demo-fail</code> appear.
-                                <code>demo-pass</code> should be policy-passed with attestations;
-                                <code>demo-fail</code> should be blocked.
-                            </p>
-                            <pre><code>curl -s http://localhost:9090/health
-curl -s -H "Authorization: Bearer demo" \
-  http://localhost:8080/api/v1/scans | head</code></pre>
-                        </li>
-                    </ol>
-                    <div class="getting-started-cta">
-                        <p>
-                            Full checklist (semver, VEX, attestation gate POC):
-                            <a href="https://github.com/daimoniac/suppline/blob/main/docs/EVAL.md" target="_blank" rel="noopener noreferrer">Eval quick start <span aria-label="opens in new window"></span></a>.
-                            Production installs use Helm with your own registry —
-                            <a href="https://github.com/daimoniac/suppline/blob/main/docs/REGISTRY.md" target="_blank" rel="noopener noreferrer">REGISTRY.md <span aria-label="opens in new window"></span></a>.
-                        </p>
-                        <a href="https://github.com/daimoniac/suppline/blob/main/docs/EVAL.md" class="cta-button cta-primary" target="_blank" rel="noopener noreferrer">Full eval checklist <span aria-label="opens in new window"></span></a>
-                    </div>
-                </div>
-            </div>
-        </section>
-    </main>
-
-    <!-- Footer -->
-    <footer class="footer" role="contentinfo">
-        <div class="container">
-            <div class="footer-content">
-                <div class="footer-section">
-                    <h4>suppline</h4>
-                    <p>Self-hosted image intake gateway for Kubernetes. Mirror, scan, gate and attest every third-party image before it reaches your cluster.</p>
-                </div>
-                <div class="footer-section">
-                    <h4>Resources</h4>
-                    <ul role="list">
-                        <li role="listitem"><a href="https://www.socialhub.io" target="_blank" rel="noopener noreferrer">SocialHub (production) <span aria-label="opens in new window"></span></a></li>
-                        <li role="listitem"><a href="https://github.com/daimoniac/suppline" target="_blank" rel="noopener noreferrer">GitHub Repository <span aria-label="opens in new window"></span></a></li>
-                        <li role="listitem"><a href="https://github.com/daimoniac/suppline/issues" target="_blank" rel="noopener noreferrer">Issue Tracker <span aria-label="opens in new window"></span></a></li>
-                        <li role="listitem"><a href="https://github.com/daimoniac/suppline/discussions" target="_blank" rel="noopener noreferrer">Discussions <span aria-label="opens in new window"></span></a></li>
-                    </ul>
-                </div>
-                <div class="footer-section">
-                    <h4>Documentation</h4>
-                    <ul role="list">
-                        <li role="listitem"><a href="https://github.com/daimoniac/suppline/blob/main/docs/EVAL.md" target="_blank" rel="noopener noreferrer">Eval quick start <span aria-label="opens in new window"></span></a></li>
-                        <li role="listitem"><a href="https://github.com/daimoniac/suppline/blob/main/docs/CONFIGURATION.md" target="_blank" rel="noopener noreferrer">Configuration Guide <span aria-label="opens in new window"></span></a></li>
-                        <li role="listitem"><a href="https://github.com/daimoniac/suppline/blob/main/docs/POLICY.md" target="_blank" rel="noopener noreferrer">Policy Guide <span aria-label="opens in new window"></span></a></li>
-                        <li role="listitem"><a href="https://github.com/daimoniac/suppline/blob/main/docs/REGISTRY.md" target="_blank" rel="noopener noreferrer">Helm / registry <span aria-label="opens in new window"></span></a></li>
-                        <li role="listitem"><a href="https://github.com/daimoniac/suppline#readme" target="_blank" rel="noopener noreferrer">README <span aria-label="opens in new window"></span></a></li>
-                    </ul>
-                </div>
-            </div>
-            <div class="footer-bottom">
-                <p>&copy; 2026 suppline. Licensed under Apache License 2.0.</p>
-            </div>
+<span class="c"># no policy block: the default gate applies</span></code></pre>
+          <pre data-copy><code>curl -s http://localhost:8080/api/v1/integration/kyverno/policy \
+  | kubectl apply -f -</code></pre>
+          <p class="note">The generated <code>ImageValidatingPolicy</code> admits a pod only if its image has a verdict signed by your key that passed and has not expired.</p>
         </div>
-    </footer>
+      </div>
+      <figure class="shot">
+        <img src="/dashboard-overview.png" width="2880" height="1800" loading="lazy" decoding="async" alt="suppline dashboard showing policy failures, images held in cooldown, active VEX statements, the repositories with the most failures and a breakdown of vulnerabilities by severity">
+        <figcaption>The web UI: policy failures, releases waiting out their cooldown, and active exceptions.</figcaption>
+      </figure>
+    </div>
+  </section>
 
-    <script src="js/main.js" defer></script>
+  <section class="faq" id="faq" aria-labelledby="faq-title">
+    <div class="wrap">
+      <p class="kicker">FAQ</p>
+      <h2 id="faq-title">Questions platform teams ask</h2>
+      <div class="faq-list">
+        <details open>
+          <summary>How does suppline know a vulnerability is being exploited?</summary>
+          <p>It reads the <a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog">CISA Known Exploited Vulnerabilities (KEV) catalog</a>. When CISA adds a CVE, suppline queues an urgent rescan of every current image that carries it, so the verdict changes the same day instead of at the next scheduled scan.</p>
+        </details>
+        <details>
+          <summary>What happens at admission when suppline is down?</summary>
+          <p>Nothing changes. Kyverno checks a signed attestation stored in your registry, not a live API. Every verdict carries an expiry, so an image whose verdict is not renewed is eventually refused.</p>
+        </details>
+        <details>
+          <summary>Does suppline replace Trivy, Harbor or Kyverno?</summary>
+          <p>No. It runs Trivy as its scanner, mirrors into Harbor or any other OCI registry, and produces the attestation Kyverno or OPA enforces. It replaces the scripts and cron jobs between them. <a href="https://github.com/daimoniac/suppline/blob/main/docs/COMPARISON.md">Full comparison</a>.</p>
+        </details>
+        <details>
+          <summary>Do I have to change my deployments?</summary>
+          <p>No. A generated Kyverno policy rewrites image references to your mirror when pods are created, so the manifests in Git stay as written. The admission policy starts in Audit mode and denies nothing until you switch it.</p>
+        </details>
+        <details>
+          <summary>Can suppline gate the images we build ourselves?</summary>
+          <p>Yes. In-place entries scan and attest images where your CI pushed them, without mirroring. A pipeline can request a scan and wait for the verdict, authenticated with its OIDC ID token.</p>
+        </details>
+        <details>
+          <summary>Does suppline phone home or need an account?</summary>
+          <p>No. It is self-hosted and Apache 2.0, with no telemetry and no account. It talks to the registries you mirror, the vulnerability, KEV and malicious-package feeds, and, if you turn on automated triage, the model endpoint you configure.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="try" id="try" aria-labelledby="try-title">
+    <div class="wrap">
+      <p class="eyebrow">Try it</p>
+      <h2 id="try-title">See the gate work on your laptop</h2>
+      <p class="intro">No credentials, no clone, no build. One image passes and gets signed attestations, one fails its policy, and one is blocked for declaring a known-malicious npm package.</p>
+      <pre data-copy><code>curl -fsSLO \
+  https://github.com/daimoniac/suppline/releases/latest/download/docker-compose.eval.yml
+docker compose -f docker-compose.eval.yml up -d</code></pre>
+      <p>Then open <code>http://localhost:8080</code> and log in with the API key <code>demo</code>. The first start downloads Trivy's database, so give it a few minutes. Needs Docker Compose 2.23.1 or newer.</p>
+      <p class="try-links">
+        <a class="btn btn-signal" href="https://github.com/daimoniac/suppline/blob/main/docs/EVAL.md">Eval checklist</a>
+        <a class="btn btn-ghost" href="https://github.com/daimoniac/suppline/blob/main/docs/FIRST_CLUSTER.md">Gate your first cluster</a>
+        <a class="btn btn-ghost" href="https://github.com/daimoniac/suppline/blob/main/charts/suppline/README.md">Helm chart</a>
+      </p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-brand">
+      <svg class="foot-crab" aria-hidden="true"><use href="#crab"/></svg>
+      <p>suppline is the gate between upstream container images and your Kubernetes clusters.</p>
+    </div>
+    <nav aria-label="Documentation">
+      <h2>Docs</h2>
+      <ul>
+        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/EVAL.md">Eval</a></li>
+        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/FIRST_CLUSTER.md">First cluster</a></li>
+        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/POLICY.md">Policy</a></li>
+        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/CONFIGURATION.md">Configuration</a></li>
+        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/COMPARISON.md">How it compares</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Project">
+      <h2>Project</h2>
+      <ul>
+        <li><a href="https://github.com/daimoniac/suppline">GitHub</a></li>
+        <li><a href="https://github.com/daimoniac/suppline/releases">Releases</a></li>
+        <li><a href="https://github.com/daimoniac/suppline/issues">Issues</a></li>
+        <li><a href="https://github.com/daimoniac/suppline/blob/main/docs/BRAND.md">Brand</a></li>
+      </ul>
+    </nav>
+    <div class="foot-ref">
+      <h2>In production at</h2>
+      <a href="https://www.socialhub.io"><img src="/images/socialhub/logo-grey.svg" width="140" height="39" alt="SocialHub"></a>
+    </div>
+    <p class="foot-legal">© 2026 suppline contributors · Apache License 2.0</p>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll('pre[data-copy]').forEach(function (pre) {
+  var b = document.createElement('button');
+  b.type = 'button'; b.className = 'copy'; b.textContent = 'Copy';
+  b.addEventListener('click', function () {
+    navigator.clipboard.writeText(pre.querySelector('code').innerText.trim()).then(
+      function () { b.textContent = 'Copied'; },
+      function () { b.textContent = 'Press Ctrl+C'; });
+    setTimeout(function () { b.textContent = 'Copy'; }, 1800);
+  });
+  pre.appendChild(b);
+});
+</script>
 </body>
 </html>
