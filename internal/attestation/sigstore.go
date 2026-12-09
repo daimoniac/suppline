@@ -317,8 +317,10 @@ func (a *SigstoreAttestor) AttestVEX(ctx context.Context, imageRef string, state
 	}
 
 	// Build VEX predicate
+	issued := time.Now().UTC()
 	predicate := VEXPredicate{
-		CreatedAt: time.Now().UTC(),
+		Metadata:  AttestationMetadata{Timestamp: issued},
+		CreatedAt: issued,
 	}
 	for _, s := range statements {
 		predicate.Statements = append(predicate.Statements, VEXStatementInfo{

@@ -116,10 +116,21 @@ type AttestationConfig struct {
 // SCAIAttestation represents the complete SCAI attestation structure
 // following the in-toto SCAI v0.3 specification
 type SCAIAttestation struct {
+	Metadata   AttestationMetadata `json:"metadata"`
 	Attribute  string              `json:"attribute"`
 	Target     SCAITarget          `json:"target"`
 	Evidence   SCAIEvidence        `json:"evidence"`
 	Attributes []SCAIAttributeItem `json:"attributes"`
+}
+
+// AttestationMetadata is signed with the predicate. Kyverno reads
+// predicate.metadata.timestamp to pick the newest when an image carries more
+// than one attestation of a predicate type. suppline signs without a
+// transparency log or timestamp authority, so this is the only timestamp
+// Kyverno can use. Without it, two attestations of one predicate fail
+// verification until the older one is deleted.
+type AttestationMetadata struct {
+	Timestamp time.Time `json:"timestamp"` // when the attestation was issued, RFC 3339 UTC
 }
 
 // SCAITarget identifies the container image being assessed
@@ -186,6 +197,7 @@ type SCAIExemptedVulnEvidence struct {
 
 // VEXPredicate contains the VEX attestation predicate
 type VEXPredicate struct {
+	Metadata   AttestationMetadata `json:"metadata"`
 	Statements []VEXStatementInfo  `json:"statements"`
 	Summary    VEXPredicateSummary `json:"summary"`
 	CreatedAt  time.Time           `json:"createdAt"`
