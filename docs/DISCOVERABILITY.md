@@ -11,6 +11,7 @@ Do these **after** the [eval quick start](EVAL.md) works for strangers (`docker 
 ## Done in this phase
 
 - GitHub README + topics aligned to the glue + attest positioning
+- Repository website field set to https://suppline.cloud (2026-12-09)
 - [suppline.cloud](https://suppline.cloud) SEO (title/description, eval quick start, SocialHub reference)
 - Helm chart BYO-registry defaults + example config in-repo
 - Semver release pipeline (tag `v*` → GHCR images + OCI chart) — [RELEASE.md](RELEASE.md)
@@ -27,14 +28,15 @@ Do these **after** the [eval quick start](EVAL.md) works for strangers (`docker 
 - [x] `helm show chart oci://ghcr.io/daimoniac/charts/suppline --version 0.20.7` works without a login
 - [x] The release attaches `docker-compose.eval.yml` (v0.20.7 has it)
 - [x] Chart metadata for Artifact Hub: `icon`, links to the docs on GitHub (the old `suppline.cloud/*.html` links were 404), and absolute links in the chart README, which Artifact Hub renders
-- [ ] Cut a release so the published chart carries that metadata (`git tag vX.Y.Z && git push origin vX.Y.Z`) — see [RELEASE.md](RELEASE.md)
-- [ ] Add the repository on [Artifact Hub](https://artifacthub.io/): sign in → Control Panel → Repositories → Add. Kind **Helm charts**, name `suppline`, URL `oci://ghcr.io/daimoniac/charts/suppline`
-- [ ] Claim ownership for the Verified Publisher badge: put the `repositoryID` Artifact Hub shows into `artifacthub-repo.yml` and push it next to the chart:
+- [x] Released [v0.20.8](https://github.com/daimoniac/suppline/releases/tag/v0.20.8), the first chart with that metadata
+- [x] Added the repository on [Artifact Hub](https://artifacthub.io/) (2026-12-09): Control Panel → Repositories, kind **Helm charts**, name `suppline`, URL `oci://ghcr.io/daimoniac/charts/suppline`
+- [x] Pushed `artifacthub-repo.yml` with `repositoryID: 2321a6e4-b777-4c6c-b592-aca01d355b1d` (no `owners`, so no email is published) as the `artifacthub.io` tag next to the chart. Push it again the same way if the repository is ever re-added:
   ```bash
   oras push ghcr.io/daimoniac/charts/suppline:artifacthub.io \
     --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
     artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
   ```
+- [ ] Check the listing and the Verified Publisher badge at `artifacthub.io/packages/helm/suppline/suppline` once Artifact Hub has scanned the repository; scan errors show in the Control Panel
 - Optional: `artifacthub.io/images` in `Chart.yaml` at release time, so Artifact Hub shows a security report for the image
 - Chart README leads with BYO registry for prod; links the Compose eval as the try-before path
 
@@ -42,20 +44,20 @@ Canonical chart OCI path: **`oci://ghcr.io/daimoniac/charts/suppline`**
 
 ## Later step 2 — awesome-lists (one-shot PRs)
 
-Only when the eval checklist in [EVAL.md](EVAL.md) is honest. One PR each, then stop. Researched 2026-12-09; none lists suppline yet.
+One PR each, then stop. Researched and submitted 2026-12-09 from forks on the daimoniac account; each PR says the submitter maintains suppline.
 
 | List | Section | Status |
 |---|---|---|
-| [kai5263499/awesome-container-security](https://github.com/kai5263499/awesome-container-security) | Image, last entry (after Stackurity) | Submit: merges within days |
-| [magnologan/awesome-k8s-security](https://github.com/magnologan/awesome-k8s-security) | Tools > Defending, last entry | Submit: merged in batches, weeks to months |
-| [veggiemonk/awesome-docker](https://github.com/veggiemonk/awesome-docker) | Supply Chain, alphabetical (between policy-controller and witness) | Submit: may get "Hold" for low traction |
-| [bureado/awesome-software-supply-chain-security](https://github.com/bureado/awesome-software-supply-chain-security) | Point-of-use validations, after sigstore/policy-controller | Submit: best fit, slow maintainer |
-| [nubenetes/awesome-kubernetes](https://github.com/nubenetes/awesome-kubernetes) | `docs/kubernetes-security.md` > Admission Control, last line | Submit: a bot merges; no emoji or bold |
-| [sottlmarek/DevSecOps](https://github.com/sottlmarek/DevSecOps) | Supply chain specific tools, last row | Submit: PR text must give stars and maturity |
+| [kai5263499/awesome-container-security](https://github.com/kai5263499/awesome-container-security) | Image, last entry (after Stackurity) | [#32](https://github.com/kai5263499/awesome-container-security/pull/32) open; merges within days |
+| [magnologan/awesome-k8s-security](https://github.com/magnologan/awesome-k8s-security) | Tools > Defending, last entry | [#91](https://github.com/magnologan/awesome-k8s-security/pull/91) open; merged in batches, weeks to months |
+| [veggiemonk/awesome-docker](https://github.com/veggiemonk/awesome-docker) | Supply Chain, alphabetical (between policy-controller and witness) | [#1664](https://github.com/veggiemonk/awesome-docker/pull/1664) open; may get "Hold" for low traction |
+| [bureado/awesome-software-supply-chain-security](https://github.com/bureado/awesome-software-supply-chain-security) | Point-of-use validations, after sigstore/policy-controller | [#189](https://github.com/bureado/awesome-software-supply-chain-security/pull/189) open; slow maintainer |
+| [nubenetes/awesome-kubernetes](https://github.com/nubenetes/awesome-kubernetes) | `docs/kubernetes-security.md` > Admission Control, last line | [#737](https://github.com/nubenetes/awesome-kubernetes/pull/737) open, labelled `needs-maintainer-review` |
+| [sottlmarek/DevSecOps](https://github.com/sottlmarek/DevSecOps) | Supply chain specific tools, last row | [#165](https://github.com/sottlmarek/DevSecOps/pull/165) open; slow maintainer |
 | [rootsongjc/awesome-cloud-native](https://github.com/rootsongjc/awesome-cloud-native) | Security & Compliance, alphabetical | Wait: needs 50 stars |
 | [ramitsurana/awesome-kubernetes](https://github.com/ramitsurana/awesome-kubernetes) | `docs/projects/projects.md` > Security | Wait: needs 25 stars and 3 contributors |
 
-Skipped: awesome-selfhosted (bans LLM-written submissions, and sends deployment tooling to awesome-sysadmin), awesome-go (needs a coverage badge of 80% or more), and lists with no merges since 2023–2025.
+Skipped: awesome-selfhosted (bans LLM-written submissions, so only a person can write and submit the entry, and its guidelines send generic container tooling to awesome-sysadmin), awesome-go (needs a coverage badge of 80% or more), and lists with no merges since 2023–2025.
 
 Entries, each in its list's style:
 
