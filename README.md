@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/suppline-fullsize.png" alt="suppline" width="300"/>
+  <img src="suppline.cloud/brand/logo-stacked.svg" alt="suppline" width="300"/>
 </p>
 
 <p align="center">
