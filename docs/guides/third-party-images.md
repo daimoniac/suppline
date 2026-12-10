@@ -23,8 +23,6 @@ Harbor can mirror upstream images and block pulls above a severity, but a severi
 
 **Tags move, and new releases arrive at once.** `redis:7` today is not the image you checked last week. A bad upstream release, whether vulnerable or malicious, reaches the cluster on the next pull.
 
-<!-- TODO(author): a real case if you have one. Which upstream image was clean when you deployed it and later carried a known-exploited CVE, or which release you would have liked to hold back? -->
-
 ## What closes the gap
 
 1. **A copy you control.** Mirror the upstream repositories into your own registry and pull only from there. A deleted tag or a Docker Hub outage no longer breaks a deploy, and you have a place to attach your own attestations to images you did not build.
