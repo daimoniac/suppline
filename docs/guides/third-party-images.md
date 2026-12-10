@@ -10,7 +10,7 @@ Most guides to Kubernetes supply chain security end in the same place: sign ever
 It also covers only the images you build. A typical cluster runs as many images it did not build: databases, ingress controllers, cert-manager, operators, exporters, CSI drivers. This guide is about those.
 
 At SocialHub:) we build on open source wherever we can, without proprietary vendor lock-in and on European infrastructure. That means trusting hundreds of container images from many registries, and the hundreds of thousands of open source libraries and maintainers behind them. We found no open source tool that let us control that risk.
-The OpenSSF Malicious Packages database recorded over 190,000 malicious open source packages in 2025 and more than 21,000 more in 2026 so far.
+The [OpenSSF Malicious Packages database](https://github.com/ossf/malicious-packages) recorded over 190,000 malicious open source packages in 2025 and more than 21,000 more in 2026 so far.
 Harbor can mirror upstream images and block pulls above a severity, but a severity cutoff blocks production images over CVEs that never matter, with no real triage. With suppline, the gate is ours.
 
 ## Where the usual setup stops
@@ -22,8 +22,6 @@ Harbor can mirror upstream images and block pulls above a severity, but a severi
 **A signature does not expire.** It is true on the day it is made and stays true forever. When a CVE in that image lands in the [CISA Known Exploited Vulnerabilities catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) a month later, the signature still verifies and the image is still admitted.
 
 **Tags move, and new releases arrive at once.** `redis:7` today is not the image you checked last week. A bad upstream release, whether vulnerable or malicious, reaches the cluster on the next pull.
-
-<!-- TODO(author): a real case if you have one. Which upstream image was clean when you deployed it and later carried a known-exploited CVE, or which release you would have liked to hold back? -->
 
 ## What closes the gap
 
