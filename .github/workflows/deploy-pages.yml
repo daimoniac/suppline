@@ -50,3 +50,9 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+      # Bing, Yandex, Seznam and Naver re-crawl the sitemap's pages; a failed
+      # ping never fails the deploy
+      - name: Notify IndexNow
+        continue-on-error: true
+        run: python3 scripts/site/indexnow.py
