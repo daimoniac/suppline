@@ -1,6 +1,7 @@
 # Binaries
 /suppline
 /clusterstate-agent/clusterstate-agent
+/.claude
 
 # Go workspace file
 go.work
