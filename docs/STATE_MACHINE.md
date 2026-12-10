@@ -49,7 +49,7 @@ stateDiagram-v2
     Mirrored : local registry holds the digest
     Watched : shouldScanImage gate
     Skipped : no task enqueued, alias tag may be bound
-    Queued : ScanTask with repo, digest, tag; a duplicate request joins the pending task
+    Queued : ScanTask with repo, digest and tag. A duplicate request joins the pending task
     Scanning : Trivy produces SBOM and CVEs
     Evaluating : VEX resolved at scan time, then CEL expression
     Attesting : cosign SBOM, vuln, VEX, SCAI

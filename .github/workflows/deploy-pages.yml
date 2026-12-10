@@ -37,6 +37,8 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/site-venv"
           "$RUNNER_TEMP/site-venv/bin/pip" install --quiet -r scripts/site/requirements.txt
+          # mermaid-cli renders the diagrams with the runner's Chrome
+          PUPPETEER_SKIP_DOWNLOAD=true npm ci --prefix scripts/site --no-audit --no-fund
           "$RUNNER_TEMP/site-venv/bin/python" scripts/site/build-docs.py
 
       - name: Setup Pages

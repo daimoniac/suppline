@@ -2,12 +2,16 @@
 """Publish the docs and guides on suppline.cloud.
 
 Usage: scripts/site/build-docs.py [SITE_DIR]   (default: suppline.cloud)
-Needs: pip install -r scripts/site/requirements.txt (the Pages workflow does this)
+Needs: pip install -r scripts/site/requirements.txt, and for the Mermaid
+diagrams `npm ci` in scripts/site plus Chrome or Chromium (the Pages workflow
+does both; set CHROME to pick the browser)
 
 For every page below it writes an HTML page (SITE_DIR/docs/<slug>/index.html)
 and a plain Markdown copy for language models (SITE_DIR/docs/<slug>.md). It
 also writes SITE_DIR/docs/index.html, SITE_DIR/llms-full.txt (llms.txt plus
-every Markdown copy) and SITE_DIR/sitemap.xml. All of it is build output: the
+every Markdown copy) and SITE_DIR/sitemap.xml. Mermaid diagrams become inline
+SVG in the brand colors of scripts/site/mermaid.json; the Markdown copies keep
+the Mermaid source. All of it is build output: the
 Pages workflow runs this before uploading the site, and .gitignore keeps it
 out of git.
 
@@ -15,10 +19,15 @@ The header, footer and logo symbols are copied from SITE_DIR/index.html, so
 the homepage stays their only source. Links between published pages point at
 the published pages; every other repository link points at GitHub.
 """
+import hashlib
 import html
+import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 from markdown_it import MarkdownIt
 from mdit_py_plugins.anchors import anchors_plugin
@@ -101,12 +110,57 @@ def extract(index, start, end):
     return index[i:index.index(end, i) + len(end)]
 
 
+MERMAID = re.compile(r'<pre><code class="language-mermaid">(.*?)</code></pre>', re.S)
+_mermaid_tmp = None
+DIAGRAM_FIT = 900  # px; about the width of the text column
+
+
+def render_mermaid(source):
+    """Render one Mermaid diagram to an SVG string with mermaid-cli."""
+    global _mermaid_tmp
+    here = os.path.dirname(os.path.abspath(__file__))
+    mmdc = os.path.join(here, "node_modules", ".bin", "mmdc")
+    chrome = os.environ.get("CHROME") or next(
+        (b for b in ("google-chrome", "chromium", "chromium-browser") if shutil.which(b)), None)
+    if not os.path.exists(mmdc) or not chrome:
+        sys.exit("Mermaid needs `npm ci` in scripts/site and Chrome or Chromium (or set CHROME)")
+    if _mermaid_tmp is None:
+        _mermaid_tmp = tempfile.mkdtemp(prefix="suppline-mermaid-")
+        with open(os.path.join(_mermaid_tmp, "puppeteer.json"), "w") as f:
+            json.dump({"executablePath": shutil.which(chrome) or chrome, "args": ["--no-sandbox"]}, f)
+    svg_id = "diagram-" + hashlib.sha1(source.encode()).hexdigest()[:10]
+    src = os.path.join(_mermaid_tmp, svg_id + ".mmd")
+    out = os.path.join(_mermaid_tmp, svg_id + ".svg")
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(source)
+    subprocess.run([mmdc, "--quiet", "-i", src, "-o", out, "-I", svg_id, "-b", "transparent",
+                    "-c", os.path.join(here, "mermaid.json"),
+                    "-p", os.path.join(_mermaid_tmp, "puppeteer.json")], check=True)
+    with open(out, encoding="utf-8") as f:
+        svg = f.read()
+    svg = re.sub(r"\A<\?xml[^>]*>\s*", "", svg)
+    svg = svg.replace("<svg ", '<svg role="img" aria-label="Diagram" ', 1)
+    # Mermaid scales a diagram down to the column. Past this width the text
+    # would be unreadable, so a wide diagram keeps its size and scrolls.
+    width = float(re.search(r'max-width:\s*([\d.]+)px', svg).group(1))
+    if width > DIAGRAM_FIT:
+        svg = re.sub(r'width="100%"', f'width="{width:.0f}"', svg, count=1)
+        svg = re.sub(r'max-width:\s*[\d.]+px;?', "max-width: none;", svg, count=1)
+    return svg, width > DIAGRAM_FIT
+
+
 def render_md(md, text, src):
     body = md.render(rewrite_links(text, src, "html"))
     body = body.replace("<table>", '<div class="table"><table>').replace("</table>", "</table></div>")
-    body = body.replace("<pre><code", "<pre data-copy><code")
-    note = f'<p class="note">Diagram source in Mermaid. <a href="{REPO}{src}">See it drawn on GitHub</a>.</p>\n'
-    return body.replace('<pre data-copy><code class="language-mermaid">', note + '<pre><code class="language-mermaid">')
+    def figure(m):
+        svg, wide = render_mermaid(html.unescape(m.group(1)))
+        if wide:
+            return ('<figure class="diagram diagram-wide" tabindex="0">' + svg
+                    + "<figcaption>Wide diagram: scroll sideways to see all of it.</figcaption></figure>")
+        return '<figure class="diagram">' + svg + "</figure>"
+
+    body = MERMAID.sub(figure, body)
+    return body.replace("<pre><code", "<pre data-copy><code")
 
 
 def page(chrome, *, title, description, url, body, md_url=None, current=None):
