@@ -26,6 +26,7 @@ Each page is also on the website as HTML, at the same path without `.md` (for ex
 ## Guides
 
 - [Block images with known-exploited vulnerabilities in Kubernetes](https://suppline.cloud/guides/block-known-exploited-images.md): CISA KEV at admission with Trivy, cosign and Kyverno
+- [Secure the third-party container images in your Kubernetes cluster](https://suppline.cloud/guides/third-party-images.md): what signing in CI misses for images you did not build, and how a mirror, rescans, expiring verdicts and a cooldown close the gap
 
 ## Optional
 

@@ -30,6 +30,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 # (section, slug, source, nav label, description when the source has none)
 PAGES = [
     ("guides", "block-known-exploited-images", "docs/guides/block-known-exploited-images.md", "Block known-exploited images", None),
+    ("guides", "third-party-images", "docs/guides/third-party-images.md", "Third-party images", None),
     ("docs", "comparison", "docs/COMPARISON.md", "How it compares", None),
     ("docs", "eval", "docs/EVAL.md", "Eval quick start", None),
     ("docs", "first-cluster", "docs/FIRST_CLUSTER.md", "First cluster", None),
