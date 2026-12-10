@@ -9,7 +9,9 @@ Most guides to Kubernetes supply chain security end in the same place: sign ever
 
 It also covers only the images you build. A typical cluster runs as many images it did not build: databases, ingress controllers, cert-manager, operators, exporters, CSI drivers. This guide is about those.
 
-<!-- TODO(author): one or two sentences from SocialHub. Roughly how many images ran in the clusters, and how many of them were third-party? -->
+At SocialHub:) we build on open source wherever we can, without proprietary vendor lock-in and on European infrastructure. That means trusting hundreds of container images from many registries, and the hundreds of thousands of open source libraries and maintainers behind them. We found no open source tool that let us control that risk.
+The OpenSSF Malicious Packages database recorded over 190,000 malicious open source packages in 2025 and more than 21,000 more in 2026 so far.
+Harbor can mirror upstream images and block pulls above a severity, but a severity cutoff blocks production images over CVEs that never matter, with no real triage. With suppline, the gate is ours.
 
 ## Where the usual setup stops
 
