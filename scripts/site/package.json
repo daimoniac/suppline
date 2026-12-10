@@ -1,0 +1,8 @@
+{
+  "name": "suppline-site-build",
+  "private": true,
+  "description": "Renders the Mermaid diagrams in the docs to SVG for suppline.cloud (see build-docs.py)",
+  "dependencies": {
+    "@mermaid-js/mermaid-cli": "12.2.0"
+  }
+}

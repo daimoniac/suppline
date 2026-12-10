@@ -201,6 +201,10 @@ pre[data-copy] { padding-right: 84px; }
 .prose summary { cursor: pointer; font-weight: 600; }
 .prose details[open] summary { margin-bottom: 12px; }
 .table { overflow-x: auto; margin: 0 0 1.4em; }
+.diagram { margin: 0 0 1.6em; padding: 24px; background: #fff; border: 1px solid var(--rule); border-radius: var(--radius); overflow-x: auto; }
+.diagram svg { display: block; margin: 0 auto; height: auto; }
+.diagram-wide svg { margin: 0; }
+.diagram figcaption { position: sticky; left: 0; margin-top: 14px; font: 400 .78rem/1.5 var(--mono); color: var(--ink-2); }
 .prose table { width: 100%; border-collapse: collapse; font-size: .94rem; }
 .prose th, .prose td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--rule); }
 .prose th { font: 500 .74rem/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); border-bottom: 2px solid var(--harbor); }

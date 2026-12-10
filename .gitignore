@@ -46,3 +46,6 @@ suppline.cloud/docs/
 suppline.cloud/guides/
 suppline.cloud/llms-full.txt
 suppline.cloud/sitemap.xml
+
+# Mermaid renderer for the site build (scripts/site/package.json)
+scripts/site/node_modules/
