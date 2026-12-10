@@ -15,9 +15,10 @@ type fakeLock struct {
 	free       bool
 	held       bool
 	advertised string
-	advertErr  error
-	checkErr   error
-	released   int
+	// advertFailures makes the next n Advertise calls fail.
+	advertFailures int
+	checkErr       error
+	released       int
 }
 
 func (f *fakeLock) TryAcquire(context.Context) (bool, error) {
@@ -39,8 +40,9 @@ func (f *fakeLock) Check(context.Context) error {
 func (f *fakeLock) Advertise(_ context.Context, holder, address string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.advertErr != nil {
-		return f.advertErr
+	if f.advertFailures > 0 {
+		f.advertFailures--
+		return errors.New("write failed")
 	}
 	f.advertised = holder + "@" + address
 	return nil
@@ -139,7 +141,10 @@ func TestLeaderExitsWhenLockIsLost(t *testing.T) {
 }
 
 func TestFailedAdvertiseGivesTheLockBack(t *testing.T) {
-	lock := &fakeLock{free: true, advertErr: errors.New("write failed")}
+	// TryAcquire only succeeds on a free lock, so the elector can win after
+	// the failed attempts only if each of them gave the lock back.
+	const failures = 3
+	lock := &fakeLock{free: true, advertFailures: failures}
 	elected := make(chan struct{})
 	e := newTestElector(t, lock, func(context.Context) { close(elected) }, func(int) {})
 
@@ -147,18 +152,16 @@ func TestFailedAdvertiseGivesTheLockBack(t *testing.T) {
 	defer cancel()
 	go func() { _ = e.Run(ctx) }()
 
-	time.Sleep(50 * time.Millisecond)
-	lock.set(func(f *fakeLock) {
-		if f.held || f.released == 0 {
-			t.Errorf("lock held=%v released=%d after failed advertise; want given back", f.held, f.released)
-		}
-		f.advertErr = nil
-	})
 	select {
 	case <-elected:
 	case <-time.After(2 * time.Second):
 		t.Fatal("not elected once advertising worked")
 	}
+	lock.set(func(f *fakeLock) {
+		if f.released != failures || !f.held {
+			t.Errorf("held=%v released=%d; want the lock given back after each of %d failed advertisements, then held", f.held, f.released, failures)
+		}
+	})
 }
 
 func TestShutdownDoesNotExitOrRelease(t *testing.T) {
