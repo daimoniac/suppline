@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"sync"
 	"time"
 
 	"github.com/daimoniac/suppline/internal/config"
@@ -25,7 +26,21 @@ type TrivyScanner struct {
 	localFallback    bool // retry without --server when server-mode scan fails
 	dockerConfigPath string
 	logger           *slog.Logger
+
+	// vexRepoMu keeps --vex repo scans and VEX repository updates apart.
+	// Scans hold it for reading. An update holds it for writing: Trivy moves
+	// the repository aside while it checks for a new version, and its own lock
+	// covers one trivy process only. Concurrent scans that each updated the
+	// repository have left it empty, which silently turns VEX Hub off.
+	vexRepoMu sync.RWMutex
+	// vexRepoCheckedAt is when UpdateVEXRepo last ran. vexRepoMu guards it.
+	vexRepoCheckedAt time.Time
 }
+
+// vexRepoCheckInterval is how often a scan that reads the VEX repository first
+// asks Trivy to update it. Trivy downloads only once its own update interval
+// (24h for VEX Hub) has passed; until then the update is a local no-op.
+const vexRepoCheckInterval = time.Hour
 
 // NewTrivyScanner creates a new Trivy scanner client
 func NewTrivyScanner(cfg config.ScannerConfig) (*TrivyScanner, error) {
@@ -73,6 +88,56 @@ func (s *TrivyScanner) trivyCmd(ctx context.Context, imageRef string, args []str
 		cmd.Env = append(os.Environ(), fmt.Sprintf("DOCKER_CONFIG=%s", s.dockerConfigPath))
 	}
 	return cmd, &stdout, &stderr, relay.Flush
+}
+
+// UpdateVEXRepo runs `trivy vex repo download` while no scan reads the VEX
+// repository. A failure keeps the copy already on disk, and scans go on with it.
+func (s *TrivyScanner) UpdateVEXRepo(ctx context.Context) {
+	s.vexRepoMu.Lock()
+	defer s.vexRepoMu.Unlock()
+	s.updateVEXRepoLocked(ctx)
+}
+
+func (s *TrivyScanner) updateVEXRepoLocked(ctx context.Context) {
+	s.vexRepoCheckedAt = time.Now()
+
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "trivy", "vex", "repo", "download")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		s.logger.Warn("failed to update the Trivy VEX repository; scans use the copy on disk, if any",
+			"error", err,
+			"stderr", stderr.String())
+		return
+	}
+	s.logger.Debug("Trivy VEX repository up to date")
+}
+
+// readVEXRepo returns with vexRepoMu held for reading when vex.Repo is set,
+// after updating the repository if vexRepoCheckInterval has passed. Call the
+// returned function when the scan is done.
+func (s *TrivyScanner) readVEXRepo(ctx context.Context, vex VEXSources) (release func()) {
+	if !vex.Repo {
+		return func() {}
+	}
+
+	s.vexRepoMu.RLock()
+	if time.Since(s.vexRepoCheckedAt) < vexRepoCheckInterval {
+		return s.vexRepoMu.RUnlock
+	}
+	s.vexRepoMu.RUnlock()
+
+	s.vexRepoMu.Lock()
+	// Another scan may have updated the repository while this one waited.
+	if time.Since(s.vexRepoCheckedAt) >= vexRepoCheckInterval {
+		s.updateVEXRepoLocked(ctx)
+	}
+	s.vexRepoMu.Unlock()
+
+	s.vexRepoMu.RLock()
+	return s.vexRepoMu.RUnlock
 }
 
 // HealthCheck reports Trivy connectivity status
@@ -204,6 +269,8 @@ type trivyVulnerability struct {
 func (s *TrivyScanner) ScanVulnerabilities(ctx context.Context, imageRef string, vex VEXSources) (*ScanResult, error) {
 	startTime := time.Now()
 	s.logger.Debug("invoking Trivy for vulnerability scan (JSON + cosign-vuln)", "image_ref", imageRef, "start_time", startTime)
+
+	defer s.readVEXRepo(ctx, vex)()
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()

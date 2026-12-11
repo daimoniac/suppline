@@ -40,7 +40,9 @@ func (v VEXSources) args(showSuppressed bool) []string {
 		args = append(args, "--vex", "oci")
 	}
 	if v.Repo {
-		args = append(args, "--vex", "repo")
+		// The scan only reads the VEX repository; TrivyScanner updates it
+		// between scans (see TrivyScanner.UpdateVEXRepo).
+		args = append(args, "--vex", "repo", "--skip-vex-repo-update")
 	}
 	if v.OCI && showSuppressed {
 		args = append(args, "--show-suppressed")
