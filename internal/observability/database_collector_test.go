@@ -22,6 +22,9 @@ type mockStateStore struct {
 	summaries []statestore.ClusterSummary
 
 	countCalls int
+
+	policySummary      *statestore.PolicyOutcomeSummary
+	policySummaryCalls int
 }
 
 func (m *mockStateStore) ListClusterSummaries(ctx context.Context) ([]statestore.ClusterSummary, error) {
@@ -64,6 +67,10 @@ func (m *mockStateStore) ListRunningPolicyFailures(ctx context.Context) ([]*stat
 }
 
 func (m *mockStateStore) GetPolicyOutcomeSummary(ctx context.Context) (statestore.PolicyOutcomeSummary, error) {
+	m.policySummaryCalls++
+	if m.policySummary != nil {
+		return *m.policySummary, nil
+	}
 	return statestore.PolicyOutcomeSummary{
 		Failed:  statestore.PolicyOutcomeCounts{All: 3, Runtime: 1, RuntimeAndNewer: 2},
 		Pending: statestore.PolicyOutcomeCounts{All: 1},
@@ -170,7 +177,7 @@ func TestDatabaseCollector_ReusesVulnerabilityCountsWithinTTL(t *testing.T) {
 	collector.now = func() time.Time { return now }
 
 	testutil.CollectAndCount(collector)
-	now = now.Add(vulnerabilityCountsTTL - time.Second)
+	now = now.Add(databaseMetricsTTL - time.Second)
 	testutil.CollectAndCount(collector)
 	if store.countCalls != 1 {
 		t.Fatalf("count queries within TTL = %d, want 1", store.countCalls)
@@ -188,5 +195,41 @@ func TestDatabaseCollector_ReusesVulnerabilityCountsWithinTTL(t *testing.T) {
 	}
 	if store.countCalls != 2 {
 		t.Fatalf("count queries after TTL = %d, want 2", store.countCalls)
+	}
+}
+
+// The policy summary reads the cluster inventory and every failed artifact, so
+// scrapes within databaseMetricsTTL reuse one read.
+func TestDatabaseCollector_ReusesPolicyOutcomeSummaryWithinTTL(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := &mockStateStore{policySummary: &statestore.PolicyOutcomeSummary{
+		Failed: statestore.PolicyOutcomeCounts{All: 1},
+	}}
+	collector := NewDatabaseCollector(store, logger)
+
+	now := time.Unix(1710000000, 0)
+	collector.now = func() time.Time { return now }
+
+	testutil.CollectAndCount(collector)
+	now = now.Add(databaseMetricsTTL - time.Second)
+	testutil.CollectAndCount(collector)
+	if store.policySummaryCalls != 1 {
+		t.Fatalf("summary reads within TTL = %d, want 1", store.policySummaryCalls)
+	}
+
+	store.policySummary = &statestore.PolicyOutcomeSummary{Failed: statestore.PolicyOutcomeCounts{All: 4}}
+	now = now.Add(2 * time.Second)
+	expected := `
+		# HELP suppline_policy_failed_current Current number of artifacts that failed policy evaluation by source
+		# TYPE suppline_policy_failed_current gauge
+		suppline_policy_failed_current{source="registry"} 4
+		suppline_policy_failed_current{source="runtime"} 0
+		suppline_policy_failed_current{source="runtime+newer"} 0
+	`
+	if err := testutil.CollectAndCompare(collector, strings.NewReader(expected), "suppline_policy_failed_current"); err != nil {
+		t.Fatalf("after TTL: %v", err)
+	}
+	if store.policySummaryCalls != 2 {
+		t.Fatalf("summary reads after TTL = %d, want 2", store.policySummaryCalls)
 	}
 }

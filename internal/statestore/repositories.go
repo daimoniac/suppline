@@ -346,16 +346,20 @@ func (s *Store) repositoryRuntimeUsageByID(ctx context.Context, repoNamesByID ma
 
 	// Repository-level fallback: if any image of this repository was seen recently,
 	// treat the repository as in use even when tag/digest do not match scanned artifacts.
+	// The inventory is read once, when the first repository needs the fallback.
+	var byRepository map[string][]RuntimeLocation
 	for repoID, repoName := range repoNamesByID {
 		if runtimeUsedByRepoID[repoID] {
 			continue
 		}
 
-		usage, err := s.queryRuntimeUsageByRepository(ctx, repoName)
-		if err != nil {
-			return nil, err
+		if byRepository == nil {
+			byRepository, err = s.runtimeLocationsByRepository(ctx, "")
+			if err != nil {
+				return nil, err
+			}
 		}
-		if usage.RuntimeUsed {
+		if buildRuntimeUsage(byRepository[normalizeRepositoryRef(repoName)]).RuntimeUsed {
 			runtimeUsedByRepoID[repoID] = true
 		}
 	}

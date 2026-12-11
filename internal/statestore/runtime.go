@@ -522,7 +522,8 @@ func (s *Store) runsStoredDigest(ctx context.Context, repository string) (bool, 
 		JOIN artifacts a ON a.digest = ci.digest
 		JOIN repositories r ON r.id = a.repository_id
 		WHERE ci.digest != '' AND ci.last_seen_at >= COALESCE(c.last_reported_at, 0)
-	`)
+		  AND LOWER(r.name) LIKE ? ESCAPE '\'
+	`, likeContains(repositoryNameHint(repository)))
 	if err != nil {
 		return false, errors.NewTransientf("failed to query running stored digests: %w", err)
 	}
@@ -580,6 +581,10 @@ func (s *Store) getMinInUseImageTagByRepositories(ctx context.Context, repositor
 	if len(repositories) == 0 {
 		return map[string]string{}, nil
 	}
+	byRepository, err := s.runtimeLocationsByRepository(ctx, "")
+	if err != nil {
+		return nil, err
+	}
 	seen := make(map[string]struct{}, len(repositories))
 	out := make(map[string]string)
 	for _, raw := range repositories {
@@ -591,10 +596,7 @@ func (s *Store) getMinInUseImageTagByRepositories(ctx context.Context, repositor
 			continue
 		}
 		seen[repo] = struct{}{}
-		usage, err := s.queryRuntimeUsageByRepository(ctx, repo)
-		if err != nil {
-			return nil, err
-		}
+		usage := buildRuntimeUsage(byRepository[normalizeRepositoryRef(repo)])
 		if !usage.RuntimeUsed {
 			continue
 		}
@@ -734,42 +736,60 @@ func (s *Store) queryRuntimeUsageByRepository(ctx context.Context, repository st
 		return RuntimeUsage{}, nil
 	}
 
-	rows, err := s.db.QueryContext(ctx, `
+	byRepository, err := s.runtimeLocationsByRepository(ctx, repository)
+	if err != nil {
+		return RuntimeUsage{}, err
+	}
+	return buildRuntimeUsage(byRepository[repository]), nil
+}
+
+// runtimeLocationsByRepository reads the observations of every cluster's latest
+// inventory report, keyed by normalized repository. A normalized repository
+// narrows the read to the image references that can match it. Callers that look
+// up many repositories pass "" and read the inventory once.
+func (s *Store) runtimeLocationsByRepository(ctx context.Context, repository string) (map[string][]RuntimeLocation, error) {
+	query := `
 		SELECT ci.image_ref, COALESCE(ci.tag, ''), COALESCE(ci.digest, ''), c.name, ci.namespace
 		FROM cluster_images_seen ci
 		JOIN clusters c ON c.id = ci.cluster_id
-		WHERE ci.last_seen_at >= COALESCE(c.last_reported_at, 0)
-	`)
+		WHERE ci.last_seen_at >= COALESCE(c.last_reported_at, 0)`
+	var args []any
+	if repository != "" {
+		query += ` AND LOWER(ci.image_ref) LIKE ? ESCAPE '\'`
+		args = append(args, likeContains(repositoryNameHint(repository)))
+	}
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return RuntimeUsage{}, errors.NewTransientf("failed to query runtime repository usage: %w", err)
+		return nil, errors.NewTransientf("failed to query runtime repository usage: %w", err)
 	}
 	defer rows.Close()
 
-	locations := make([]RuntimeLocation, 0)
+	byRepository := make(map[string][]RuntimeLocation)
 	for rows.Next() {
-		var imageRef, imageTag, imageDigest, cluster, namespace string
-		if err := rows.Scan(&imageRef, &imageTag, &imageDigest, &cluster, &namespace); err != nil {
-			return RuntimeUsage{}, errors.NewTransientf("failed to scan runtime repository usage: %w", err)
+		var location RuntimeLocation
+		if err := rows.Scan(&location.ImageRef, &location.Tag, &location.Digest, &location.Cluster, &location.Namespace); err != nil {
+			return nil, errors.NewTransientf("failed to scan runtime repository usage: %w", err)
 		}
-
-		if normalizeRepositoryRef(imageRef) != repository {
+		repo := normalizeRepositoryRef(location.ImageRef)
+		if repo == "" {
 			continue
 		}
-
-		locations = append(locations, RuntimeLocation{
-			Cluster:   cluster,
-			Namespace: namespace,
-			ImageRef:  imageRef,
-			Tag:       imageTag,
-			Digest:    imageDigest,
-		})
+		byRepository[repo] = append(byRepository[repo], location)
 	}
 
 	if err := rows.Err(); err != nil {
-		return RuntimeUsage{}, errors.NewTransientf("error iterating runtime repository usage rows: %w", err)
+		return nil, errors.NewTransientf("error iterating runtime repository usage rows: %w", err)
 	}
 
-	return buildRuntimeUsage(locations), nil
+	return byRepository, nil
+}
+
+// repositoryNameHint returns the last path segment of a normalized repository.
+// NormalizeRepositoryRef lowercases a reference and keeps its last path segment,
+// so every reference that normalizes to the repository contains the segment.
+func repositoryNameHint(repository string) string {
+	return repository[strings.LastIndex(repository, "/")+1:]
 }
 
 func mergeRuntimeUsage(primary, secondary RuntimeUsage) RuntimeUsage {
