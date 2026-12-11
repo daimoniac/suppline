@@ -16,9 +16,11 @@ var (
 	dbCollectorInstance *DatabaseCollector
 )
 
-// vulnerabilityCountsTTL is how long one unique-CVE count serves scrapes. The
-// count scans every current finding, and Prometheus scrapes every few seconds.
-const vulnerabilityCountsTTL = time.Minute
+// databaseMetricsTTL is how long one read of the expensive database metrics
+// (unique-CVE counts, policy outcomes, malicious images) serves scrapes. Each
+// read scans current findings or the cluster inventory, and Prometheus may
+// scrape every few seconds.
+const databaseMetricsTTL = time.Minute
 
 // DatabaseCollector collects metrics from the database on-demand when /metrics is scraped
 type DatabaseCollector struct {
@@ -29,6 +31,10 @@ type DatabaseCollector struct {
 	vulnCountsMu sync.Mutex
 	vulnCounts   map[string]int
 	vulnCountsAt time.Time
+
+	policySummaryMu sync.Mutex
+	policySummary   *statestore.PolicyOutcomeSummary
+	policySummaryAt time.Time
 
 	maliciousMu     sync.Mutex
 	maliciousCounts map[maliciousImageKey]int
@@ -149,7 +155,7 @@ func (c *DatabaseCollector) collectClusterLastSync(ctx context.Context, store st
 }
 
 func (c *DatabaseCollector) collectPolicyOutcomes(ctx context.Context, store statestore.StateStoreQuery, ch chan<- prometheus.Metric) {
-	summary, err := store.GetPolicyOutcomeSummary(ctx)
+	summary, err := c.policyOutcomeSummary(ctx, store)
 	if err != nil {
 		if ctx.Err() != nil {
 			c.logger.Debug("policy outcome metric collection timed out", "error", err)
@@ -224,13 +230,13 @@ func (c *DatabaseCollector) collectVulnerabilities(ctx context.Context, store st
 }
 
 // uniqueVulnerabilityCounts returns the last count while it is younger than
-// vulnerabilityCountsTTL. A failed refresh is not cached.
+// databaseMetricsTTL. A failed refresh is not cached.
 func (c *DatabaseCollector) uniqueVulnerabilityCounts(ctx context.Context, store statestore.StateStoreQuery) (map[string]int, error) {
 	c.vulnCountsMu.Lock()
 	defer c.vulnCountsMu.Unlock()
 
 	now := c.now()
-	if c.vulnCounts != nil && now.Sub(c.vulnCountsAt) < vulnerabilityCountsTTL {
+	if c.vulnCounts != nil && now.Sub(c.vulnCountsAt) < databaseMetricsTTL {
 		return c.vulnCounts, nil
 	}
 	counts, err := store.GetUniqueVulnerabilityCounts(ctx)
@@ -240,6 +246,25 @@ func (c *DatabaseCollector) uniqueVulnerabilityCounts(ctx context.Context, store
 	c.vulnCounts = counts
 	c.vulnCountsAt = now
 	return counts, nil
+}
+
+// policyOutcomeSummary returns the last summary while it is younger than
+// databaseMetricsTTL. A failed refresh is not cached.
+func (c *DatabaseCollector) policyOutcomeSummary(ctx context.Context, store statestore.StateStoreQuery) (statestore.PolicyOutcomeSummary, error) {
+	c.policySummaryMu.Lock()
+	defer c.policySummaryMu.Unlock()
+
+	now := c.now()
+	if c.policySummary != nil && now.Sub(c.policySummaryAt) < databaseMetricsTTL {
+		return *c.policySummary, nil
+	}
+	summary, err := store.GetPolicyOutcomeSummary(ctx)
+	if err != nil {
+		return statestore.PolicyOutcomeSummary{}, err
+	}
+	c.policySummary = &summary
+	c.policySummaryAt = now
+	return summary, nil
 }
 
 type maliciousImageLister interface {
@@ -254,7 +279,7 @@ type maliciousImageKey struct {
 func (c *DatabaseCollector) collectMaliciousImages(ctx context.Context, store maliciousImageLister, ch chan<- prometheus.Metric) {
 	c.maliciousMu.Lock()
 	defer c.maliciousMu.Unlock()
-	if c.maliciousCounts == nil || c.now().Sub(c.maliciousAt) >= vulnerabilityCountsTTL {
+	if c.maliciousCounts == nil || c.now().Sub(c.maliciousAt) >= databaseMetricsTTL {
 		images, _, err := store.ListMaliciousImages(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
