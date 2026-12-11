@@ -170,7 +170,7 @@ func run() error {
 		"server_addr", cfg.Scanner.ServerAddr)
 
 	if repositoryPolicies.UsesVEXRepo() {
-		downloadVEXRepo(ctx, logger)
+		trivyScanner.UpdateVEXRepo(ctx)
 	}
 
 	logger.Debug("initializing attestor",
@@ -681,22 +681,6 @@ func run() error {
 
 	logger.Info("shutdown complete")
 	return nil
-}
-
-func downloadVEXRepo(ctx context.Context, logger *slog.Logger) {
-	logger.Info("downloading Trivy VEX repository (Aqua VEX Hub)")
-	cmd := exec.CommandContext(ctx, "trivy", "vex", "repo", "download")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		// Non-fatal: VEX repo download failure should not prevent scanning.
-		// Trivy will fall back to non-VEX scanning for affected tasks.
-		logger.Warn("failed to download VEX repository; VEX filtering will be unavailable",
-			"error", err,
-			"stderr", stderr.String())
-	} else {
-		logger.Info("VEX repository downloaded successfully")
-	}
 }
 
 func authenticateCosignRegistries(ctx context.Context, regsyncCfg *config.RegsyncConfig, logger *slog.Logger) error {
