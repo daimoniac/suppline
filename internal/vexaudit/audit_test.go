@@ -38,14 +38,41 @@ func (f fakeCatalog) ShadowedSyncVEX(string) []types.VEXStatement { return f.sha
 type fakeScans struct {
 	records []*statestore.ScanRecord
 	vulns   map[int64][]types.VulnerabilityRecord
+	// loaded records the scan ids whose findings were requested, when set.
+	loaded *[]int64
 }
 
 func (f fakeScans) ListScans(context.Context, statestore.ScanFilter) ([]*statestore.ScanRecord, error) {
 	return f.records, nil
 }
 
-func (f fakeScans) LoadVulnerabilitiesByScanIDs(context.Context, []int64) (map[int64][]types.VulnerabilityRecord, error) {
-	return f.vulns, nil
+func (f fakeScans) LoadVulnerabilitiesByScanIDs(_ context.Context, scanIDs []int64) (map[int64][]types.VulnerabilityRecord, error) {
+	if f.loaded != nil {
+		*f.loaded = append(*f.loaded, scanIDs...)
+	}
+	out := make(map[int64][]types.VulnerabilityRecord)
+	for _, id := range scanIDs {
+		if vulns, ok := f.vulns[id]; ok {
+			out[id] = vulns
+		}
+	}
+	return out, nil
+}
+
+func (f fakeScans) CVEsInScans(_ context.Context, scanIDs []int64, cveIDs []string) (map[int64][]string, error) {
+	wanted := make(map[string]struct{}, len(cveIDs))
+	for _, id := range cveIDs {
+		wanted[id] = struct{}{}
+	}
+	out := make(map[int64][]string)
+	for _, scanID := range scanIDs {
+		for _, vuln := range f.vulns[scanID] {
+			if _, ok := wanted[vuln.CVEID]; ok {
+				out[scanID] = append(out[scanID], vuln.CVEID)
+			}
+		}
+	}
+	return out, nil
 }
 
 func engineFor(cfg policy.PolicyConfig) (policy.PolicyEngine, error) {
@@ -320,5 +347,42 @@ func TestAuditReportsStatementsShadowedByDefaults(t *testing.T) {
 	got := findings[0]
 	if got.CVEID != "CVE-SHADOWED" || got.Source != types.VEXSourceManual || got.Reason != ReasonShadowedByDefaults || got.ExpiresAt == nil {
 		t.Fatalf("finding = %+v", got)
+	}
+}
+
+// Only scans that contain a candidate CVE can change a finding, so the audit
+// loads findings for those and leaves every other scan alone.
+func TestAuditLoadsFindingsOnlyForScansWithCandidateCVEs(t *testing.T) {
+	statements := []types.VEXStatement{
+		{ID: "CVE-LOW", State: types.VEXStateNotAffected, Source: types.VEXSourceManual},
+	}
+	var loaded []int64
+	now := time.Now().Unix()
+	auditor := New(slog.New(slog.NewTextHandler(io.Discard, nil)),
+		fakeCatalog{statements: statements, policy: policy.PolicyConfig{Expression: "criticalCount == 0"}},
+		fakeScans{
+			records: []*statestore.ScanRecord{
+				{ID: 1, Repository: testRepository, Digest: "sha256:with", Tag: "v1", CreatedAt: now, PolicyStatus: "passed"},
+				{ID: 2, Repository: testRepository, Digest: "sha256:without", Tag: "v2", CreatedAt: now, PolicyStatus: "passed"},
+				{ID: 3, Repository: "registry.local/unlisted", Digest: "sha256:other", Tag: "v1", CreatedAt: now, PolicyStatus: "passed"},
+			},
+			vulns: map[int64][]types.VulnerabilityRecord{
+				1: {{CVEID: "CVE-LOW", Severity: "LOW", PackageName: "libc", InstalledVersion: "1"}},
+				2: {{CVEID: "CVE-OTHER", Severity: "CRITICAL", PackageName: "zlib", InstalledVersion: "1"}},
+				3: {{CVEID: "CVE-LOW", Severity: "LOW", PackageName: "libc", InstalledVersion: "1"}},
+			},
+			loaded: &loaded,
+		},
+		engineFor,
+	)
+	findings, err := auditor.Audit(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded) != 1 || loaded[0] != 1 {
+		t.Fatalf("loaded findings of scans %v, want only scan 1", loaded)
+	}
+	if len(findings) != 1 || findings[0].CVEID != "CVE-LOW" {
+		t.Fatalf("findings = %+v, want CVE-LOW without effect", findings)
 	}
 }

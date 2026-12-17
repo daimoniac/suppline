@@ -65,7 +65,7 @@ function formatDurationLabel(seconds: number): string {
 
 export default function DashboardPage() {
   const { apiClient } = useAuth();
-  const { inUseRequestParams } = useImageUsageFilter();
+  const { inUseRequestParams, filterSettled } = useImageUsageFilter();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -154,7 +154,11 @@ export default function DashboardPage() {
     }
   };
 
-  useEffect(() => { scheduleEffectLoad(load); }, [inUseRequestParams]); // eslint-disable-line react-hooks/exhaustive-deps -- reload when usage filter changes
+  // Each load reads every scan's VEX statements, so wait until the filter is
+  // settled instead of loading the "all" view first and then again.
+  useEffect(() => {
+    if (filterSettled) scheduleEffectLoad(load);
+  }, [inUseRequestParams, filterSettled]); // eslint-disable-line react-hooks/exhaustive-deps -- reload when usage filter changes
 
   if (loading) return <LoadingState message="Loading dashboard…" />;
   if (error) return <ErrorState message={error} onRetry={load} />;

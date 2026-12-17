@@ -2,7 +2,6 @@ package statestore
 
 import (
 	"context"
-	"database/sql"
 	"sort"
 	"strings"
 
@@ -41,12 +40,16 @@ func (s *Store) ListKEVImages(ctx context.Context, kevIDs []string) ([]KEVImage,
 			args = append(args, id)
 		}
 		rows, err := s.db.QueryContext(ctx, `
-			SELECT r.name, a.digest, COALESCE(a.tag, ''), sr.policy_passed, sr.vex_statements_json, f.cve_id
+			SELECT r.name, a.digest, COALESCE(a.tag, ''), sr.policy_passed, f.cve_id
 			FROM artifacts a
 			JOIN repositories r ON a.repository_id = r.id
 			JOIN scan_records sr ON sr.id = a.last_scan_id
 			JOIN scan_findings f ON f.scan_record_id = sr.id
 			WHERE f.cve_id IN (`+placeholders+`)
+			AND NOT EXISTS (
+				SELECT 1 FROM `+appliedVEXElements("sr.vex_statements_json")+` AS e(stmt, idx)
+				WHERE e.stmt->>'CVEID' = f.cve_id
+			)
 		`, args...)
 		if err != nil {
 			return nil, errors.NewTransientf("failed to query KEV images: %w", err)
@@ -54,20 +57,9 @@ func (s *Store) ListKEVImages(ctx context.Context, kevIDs []string) ([]KEVImage,
 		for rows.Next() {
 			var repository, digest, tag, cve string
 			var passed bool
-			var vexJSON sql.NullString
-			if err := rows.Scan(&repository, &digest, &tag, &passed, &vexJSON, &cve); err != nil {
+			if err := rows.Scan(&repository, &digest, &tag, &passed, &cve); err != nil {
 				rows.Close()
 				return nil, errors.NewTransientf("failed to scan KEV image: %w", err)
-			}
-			exempted := false
-			for _, id := range extractAppliedCVEIDs(vexJSON) {
-				if id == cve {
-					exempted = true
-					break
-				}
-			}
-			if exempted {
-				continue
 			}
 			key := imageKey{repository, digest}
 			if _, ok := byKey[key]; !ok {
