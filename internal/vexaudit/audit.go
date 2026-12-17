@@ -112,26 +112,37 @@ func (a *Auditor) refresh(ctx context.Context) {
 }
 
 // Snapshot returns the last computed findings and when they were computed.
-// The zero time means no audit has finished yet.
+// The zero time means no audit has finished yet. Findings whose statement is
+// no longer in the configuration are left out: a statement removed after the
+// audit started, by any task, would otherwise stay listed until the next run.
 func (a *Auditor) Snapshot() ([]Finding, time.Time) {
 	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return append([]Finding(nil), a.findings...), a.computedAt
+	findings := append([]Finding(nil), a.findings...)
+	computedAt := a.computedAt
+	a.mu.RUnlock()
+	return a.stillConfigured(findings), computedAt
 }
 
-// Forget drops a statement that was just removed from config, so it does not
-// stay listed until the next refresh.
-func (a *Auditor) Forget(repository, cveID, source string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	kept := a.findings[:0]
-	for _, finding := range a.findings {
-		if finding.Repository == repository && finding.CVEID == cveID && finding.Source == source {
-			continue
+func (a *Auditor) stillConfigured(findings []Finding) []Finding {
+	configured := make(map[string]map[string]struct{})
+	kept := findings[:0]
+	for _, finding := range findings {
+		present, ok := configured[finding.Repository]
+		if !ok {
+			present = make(map[string]struct{})
+			for _, statement := range a.catalog.SyncVEX(finding.Repository) {
+				present[statement.Source+"\x00"+statement.ID] = struct{}{}
+			}
+			for _, statement := range a.catalog.ShadowedSyncVEX(finding.Repository) {
+				present[statement.Source+"\x00"+statement.ID] = struct{}{}
+			}
+			configured[finding.Repository] = present
 		}
-		kept = append(kept, finding)
+		if _, ok := present[finding.Source+"\x00"+finding.CVEID]; ok {
+			kept = append(kept, finding)
+		}
 	}
-	a.findings = kept
+	return kept
 }
 
 // Audit evaluates every repository with sync-entry statements against the
