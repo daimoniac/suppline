@@ -21,15 +21,6 @@ func decodeStoredExemptionsStrict(vexJSON sql.NullString) ([]types.AppliedVEXSta
 	return vex, nil
 }
 
-func decodeStoredExemptionsLenient(vexJSON sql.NullString) []types.AppliedVEXStatement {
-	vex, err := decodeStoredExemptionsStrict(vexJSON)
-	if err != nil {
-		return nil
-	}
-
-	return vex
-}
-
 func applyStoredExemptions(record *ScanRecord, vexJSON sql.NullString) error {
 	vex, err := decodeStoredExemptionsStrict(vexJSON)
 	if err != nil {
@@ -41,21 +32,19 @@ func applyStoredExemptions(record *ScanRecord, vexJSON sql.NullString) error {
 	return nil
 }
 
-func extractAppliedCVEIDs(vexJSON sql.NullString) []string {
-	vex := decodeStoredExemptionsLenient(vexJSON)
-
-	ids := make([]string, 0)
-	seen := make(map[string]struct{})
-	for _, vs := range vex {
-		if _, ok := seen[vs.CVEID]; ok {
-			continue
-		}
-		seen[vs.CVEID] = struct{}{}
-		ids = append(ids, vs.CVEID)
-	}
-
-	return ids
+// appliedVEXElements is a FROM item that expands a stored VEX statements
+// column into one jsonb element per statement, so a query can filter or
+// aggregate statements without shipping the whole document. A value that is
+// not a JSON array, including NULL and ”, yields no rows, like
+// decodeStoredExemptionsLenient. Callers name the alias, for example
+// appliedVEXElements("sr.vex_statements_json") + " AS e(stmt, idx)".
+func appliedVEXElements(column string) string {
+	return "jsonb_array_elements(CASE WHEN " + column + " IS JSON ARRAY THEN " + column + "::jsonb ELSE '[]'::jsonb END) WITH ORDINALITY"
 }
+
+// hasStoredVEX is a WHERE condition that skips scans without VEX statements
+// before their column is parsed.
+const hasStoredVEX = "sr.vex_statements_json IS NOT NULL AND sr.vex_statements_json NOT IN ('', '[]')"
 
 func decodeStoredPolicyFailureFindingsStrict(findingsJSON sql.NullString) ([]types.PolicyFailureFinding, error) {
 	if !findingsJSON.Valid || findingsJSON.String == "" {

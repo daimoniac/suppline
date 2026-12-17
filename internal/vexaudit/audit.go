@@ -36,6 +36,7 @@ type Catalog interface {
 type ScanStore interface {
 	ListScans(ctx context.Context, filter statestore.ScanFilter) ([]*statestore.ScanRecord, error)
 	LoadVulnerabilitiesByScanIDs(ctx context.Context, scanIDs []int64) (map[int64][]types.VulnerabilityRecord, error)
+	CVEsInScans(ctx context.Context, scanIDs []int64, cveIDs []string) (map[int64][]string, error)
 }
 
 // EngineFactory returns the policy engine for an effective repository policy.
@@ -141,16 +142,17 @@ func (a *Auditor) Audit(ctx context.Context) ([]Finding, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list scans: %w", err)
 	}
-	a.logger.Info("vex audit started", "scans", len(listed))
-	if err := a.attachVulnerabilities(ctx, listed); err != nil {
+	now := time.Now()
+	loaded, err := a.attachCandidateVulnerabilities(ctx, listed, now)
+	if err != nil {
 		return nil, err
 	}
+	a.logger.Info("vex audit started", "scans", len(listed), "scans_with_candidate_cves", loaded)
 	byRepository := make(map[string][]*statestore.ScanRecord)
 	for _, record := range listed {
 		byRepository[record.Repository] = append(byRepository[record.Repository], record)
 	}
 
-	now := time.Now()
 	var findings []Finding
 	for _, repository := range a.catalog.Repositories() {
 		if err := ctx.Err(); err != nil {
@@ -407,6 +409,64 @@ func candidateStatements(statements []types.VEXStatement, now time.Time) []types
 	return out
 }
 
+// attachCandidateVulnerabilities fills findings only for scans that contain
+// a candidate CVE of their own repository, and returns how many it filled.
+// Removing a statement cannot change a scan without its CVE, and severity
+// gaps only matter for candidate CVEs, so the other scans need no findings.
+// Loading every finding of every current scan each hour was the largest
+// read this process made.
+func (a *Auditor) attachCandidateVulnerabilities(ctx context.Context, records []*statestore.ScanRecord, now time.Time) (int, error) {
+	candidates := make(map[string]map[string]struct{})
+	var cveIDs []string
+	seenCVE := make(map[string]struct{})
+	for _, repository := range a.catalog.Repositories() {
+		for _, statement := range candidateStatements(a.catalog.SyncVEX(repository), now) {
+			if candidates[repository] == nil {
+				candidates[repository] = make(map[string]struct{})
+			}
+			candidates[repository][statement.ID] = struct{}{}
+			if _, ok := seenCVE[statement.ID]; !ok {
+				seenCVE[statement.ID] = struct{}{}
+				cveIDs = append(cveIDs, statement.ID)
+			}
+		}
+	}
+	if len(cveIDs) == 0 {
+		return 0, nil
+	}
+
+	var scanIDs []int64
+	seenScan := make(map[int64]struct{})
+	for _, record := range records {
+		if _, ok := candidates[record.Repository]; !ok || record.ID == 0 {
+			continue
+		}
+		if _, ok := seenScan[record.ID]; ok {
+			continue
+		}
+		seenScan[record.ID] = struct{}{}
+		scanIDs = append(scanIDs, record.ID)
+	}
+	present, err := a.scans.CVEsInScans(ctx, scanIDs, cveIDs)
+	if err != nil {
+		return 0, fmt.Errorf("find scans with candidate CVEs: %w", err)
+	}
+
+	var affected []*statestore.ScanRecord
+	for _, record := range records {
+		for _, cveID := range present[record.ID] {
+			if _, ok := candidates[record.Repository][cveID]; ok {
+				affected = append(affected, record)
+				break
+			}
+		}
+	}
+	if err := a.attachVulnerabilities(ctx, affected); err != nil {
+		return 0, err
+	}
+	return len(affected), nil
+}
+
 // attachVulnerabilities fills the findings of every listed scan in bulk.
 func (a *Auditor) attachVulnerabilities(ctx context.Context, records []*statestore.ScanRecord) error {
 	ids := make([]int64, 0, len(records))
@@ -420,6 +480,9 @@ func (a *Auditor) attachVulnerabilities(ctx context.Context, records []*statesto
 		}
 		seen[record.ID] = struct{}{}
 		ids = append(ids, record.ID)
+	}
+	if len(ids) == 0 {
+		return nil
 	}
 	byScan, err := a.scans.LoadVulnerabilitiesByScanIDs(ctx, ids)
 	if err != nil {

@@ -21,3 +21,19 @@ export function defaultImageUsageFilter(opts: {
   if (opts.clusterCount === null || opts.clusterCount === 0) return 'all';
   return stored ?? 'in-use-newer';
 }
+
+/**
+ * Whether defaultImageUsageFilter can still change once the agent count is
+ * known. Pages wait for this before loading, so they do not load the "all"
+ * view and then load again with the real filter.
+ */
+export function imageUsageFilterSettled(opts: {
+  stored: string | null;
+  explicit: boolean;
+  clusterCount: number | null;
+}): boolean {
+  if (opts.clusterCount !== null) return true;
+  const stored = isValidFilter(opts.stored) ? opts.stored : null;
+  if (opts.explicit && stored) return true;
+  return stored === 'all' || stored === 'not-in-use';
+}

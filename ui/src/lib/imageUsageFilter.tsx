@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
-import { defaultImageUsageFilter, type ImageUsageFilter } from './imageUsageDefault';
+import { defaultImageUsageFilter, imageUsageFilterSettled, type ImageUsageFilter } from './imageUsageDefault';
 
 interface ImageUsageFilterContextValue {
   filter: ImageUsageFilter;
@@ -11,6 +11,11 @@ interface ImageUsageFilterContextValue {
    * Prefer this over the legacy in_use boolean.
    */
   inUseRequestParams: Record<string, string> | undefined;
+  /**
+   * False while the filter may still change because the agent count is not
+   * known yet. Wait for it to avoid loading a page twice.
+   */
+  filterSettled: boolean;
 }
 
 const STORAGE_KEY = 'suppline:image-usage-filter';
@@ -45,6 +50,7 @@ export function ImageUsageFilterProvider({ children }: { children: React.ReactNo
   const [clusterCount, setClusterCount] = useState<number | null>(null);
 
   const filter = defaultImageUsageFilter({ stored, explicit, clusterCount });
+  const filterSettled = imageUsageFilterSettled({ stored, explicit, clusterCount });
 
   const setFilter = useCallback((next: ImageUsageFilter) => {
     setStored(next);
@@ -58,7 +64,8 @@ export function ImageUsageFilterProvider({ children }: { children: React.ReactNo
     setFilter,
     setClusterCount,
     inUseRequestParams: imageUsageToRequestParams(filter),
-  }), [filter, setFilter, setClusterCount]);
+    filterSettled,
+  }), [filter, filterSettled, setFilter, setClusterCount]);
 
   return <ImageUsageFilterContext.Provider value={value}>{children}</ImageUsageFilterContext.Provider>;
 }

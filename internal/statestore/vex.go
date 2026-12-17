@@ -3,29 +3,34 @@ package statestore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	"github.com/daimoniac/suppline/internal/errors"
 	"github.com/daimoniac/suppline/internal/types"
 )
 
 func (s *Store) ListVEXStatements(ctx context.Context, filter VEXFilter) ([]*types.VEXInfo, error) {
+	// One statement per repository and CVE: the one from the newest scan.
+	// Postgres unpacks the stored arrays, so only those statements are sent.
 	query := `
-		SELECT 
-			r.name as repository,
-			sr.vex_statements_json
+		SELECT DISTINCT ON (r.name, e.stmt->>'CVEID') r.name, e.stmt::text
 		FROM scan_records sr
 		JOIN artifacts a ON sr.artifact_id = a.id
 		JOIN repositories r ON a.repository_id = r.id
-		WHERE (sr.vex_statements_json IS NOT NULL AND sr.vex_statements_json != '[]' AND sr.vex_statements_json != '')
-	`
+		CROSS JOIN LATERAL ` + appliedVEXElements("sr.vex_statements_json") + ` AS e(stmt, idx)
+		WHERE ` + hasStoredVEX
 	args := []interface{}{}
 
 	if filter.Repository != "" {
 		query += " AND r.name = ?"
 		args = append(args, filter.Repository)
 	}
+	if filter.CVEID != "" {
+		query += " AND e.stmt->>'CVEID' = ?"
+		args = append(args, filter.CVEID)
+	}
 
-	query += " ORDER BY sr.created_at DESC"
+	query += " ORDER BY r.name, e.stmt->>'CVEID', sr.created_at DESC, sr.id DESC, e.idx"
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -33,48 +38,32 @@ func (s *Store) ListVEXStatements(ctx context.Context, filter VEXFilter) ([]*typ
 	}
 	defer rows.Close()
 
-	// Build a map of unique repository+CVE combinations
-	vexMap := make(map[string]*types.VEXInfo)
-
+	results := make([]*types.VEXInfo, 0)
 	for rows.Next() {
-		var repository string
-		var vexJSON sql.NullString
-
-		if err := rows.Scan(&repository, &vexJSON); err != nil {
+		var repository, statementJSON string
+		if err := rows.Scan(&repository, &statementJSON); err != nil {
 			return nil, errors.NewTransientf("failed to scan row: %w", err)
 		}
-
-		for _, vs := range decodeStoredExemptionsLenient(vexJSON) {
-			if filter.CVEID != "" && vs.CVEID != filter.CVEID {
-				continue
-			}
-			key := repository + ":" + vs.CVEID
-			if _, found := vexMap[key]; !found {
-				vexMap[key] = &types.VEXInfo{
-					CVEID:         vs.CVEID,
-					State:         vs.State,
-					Justification: vs.Justification,
-					Detail:        vs.Detail,
-					AppliedAt:     vs.AppliedAt,
-					ExpiresAt:     vs.ExpiresAt,
-					Repository:    repository,
-					Source:        vs.Source,
-				}
-			}
+		var vs types.AppliedVEXStatement
+		if err := json.Unmarshal([]byte(statementJSON), &vs); err != nil {
+			continue
 		}
+		results = append(results, &types.VEXInfo{
+			CVEID:         vs.CVEID,
+			State:         vs.State,
+			Justification: vs.Justification,
+			Detail:        vs.Detail,
+			AppliedAt:     vs.AppliedAt,
+			ExpiresAt:     vs.ExpiresAt,
+			Repository:    repository,
+			Source:        vs.Source,
+		})
 	}
 
 	if err := rows.Err(); err != nil {
 		return nil, errors.NewTransientf("error iterating rows: %w", err)
 	}
 
-	// Convert map to slice
-	results := make([]*types.VEXInfo, 0, len(vexMap))
-	for _, info := range vexMap {
-		results = append(results, info)
-	}
-
-	// Apply limit
 	if filter.Limit > 0 && len(results) > filter.Limit {
 		results = results[:filter.Limit]
 	}
@@ -82,14 +71,20 @@ func (s *Store) ListVEXStatements(ctx context.Context, filter VEXFilter) ([]*typ
 	return results, nil
 }
 
-// GetExemptedCVEImageCounts returns a map of CVE ID → count of distinct digests
-// that have this CVE exempted via VEX in the latest scan for each artifact.
+// GetExemptedCVEImageCounts returns a map of CVE ID → count of artifacts that
+// have this CVE exempted via VEX in their latest scan.
 func (s *Store) GetExemptedCVEImageCounts(ctx context.Context) (map[string]int, error) {
 	query := `
-		SELECT a.digest, sr.vex_statements_json
-		FROM artifacts a
-		JOIN scan_records sr ON a.last_scan_id = sr.id
-		WHERE (sr.vex_statements_json IS NOT NULL AND sr.vex_statements_json != '[]' AND sr.vex_statements_json != '')
+		SELECT cve_id, COUNT(*)
+		FROM (
+			SELECT DISTINCT a.id, e.stmt->>'CVEID' AS cve_id
+			FROM artifacts a
+			JOIN scan_records sr ON a.last_scan_id = sr.id
+			CROSS JOIN LATERAL ` + appliedVEXElements("sr.vex_statements_json") + ` AS e(stmt, idx)
+			WHERE ` + hasStoredVEX + `
+		) applied
+		WHERE cve_id IS NOT NULL
+		GROUP BY cve_id
 	`
 
 	rows, err := s.db.QueryContext(ctx, query)
@@ -100,15 +95,12 @@ func (s *Store) GetExemptedCVEImageCounts(ctx context.Context) (map[string]int, 
 
 	counts := make(map[string]int)
 	for rows.Next() {
-		var digest string
-		var vexJSON sql.NullString
-		if err := rows.Scan(&digest, &vexJSON); err != nil {
+		var cveID string
+		var count int
+		if err := rows.Scan(&cveID, &count); err != nil {
 			return nil, errors.NewTransientf("failed to scan row: %w", err)
 		}
-
-		for _, cveID := range extractAppliedCVEIDs(vexJSON) {
-			counts[cveID]++
-		}
+		counts[cveID] = count
 	}
 	if err := rows.Err(); err != nil {
 		return nil, errors.NewTransientf("error iterating rows: %w", err)
@@ -120,11 +112,10 @@ func (s *Store) GetExemptedCVEImageCounts(ctx context.Context) (map[string]int, 
 // in at least one scan record. This is a helper method for inactive VEX queries.
 func (s *Store) getAppliedCVESet(ctx context.Context) (map[string]bool, error) {
 	query := `
-		SELECT 
-			sr.vex_statements_json
+		SELECT DISTINCT e.stmt->>'CVEID'
 		FROM scan_records sr
-		WHERE (sr.vex_statements_json IS NOT NULL AND sr.vex_statements_json != '[]' AND sr.vex_statements_json != '')
-	`
+		CROSS JOIN LATERAL ` + appliedVEXElements("sr.vex_statements_json") + ` AS e(stmt, idx)
+		WHERE ` + hasStoredVEX
 
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
@@ -135,14 +126,13 @@ func (s *Store) getAppliedCVESet(ctx context.Context) (map[string]bool, error) {
 	appliedCVEs := make(map[string]bool)
 
 	for rows.Next() {
-		var vexJSON sql.NullString
+		var cveID sql.NullString
 
-		if err := rows.Scan(&vexJSON); err != nil {
+		if err := rows.Scan(&cveID); err != nil {
 			return nil, errors.NewTransientf("failed to scan row: %w", err)
 		}
-
-		for _, cveID := range extractAppliedCVEIDs(vexJSON) {
-			appliedCVEs[cveID] = true
+		if cveID.Valid {
+			appliedCVEs[cveID.String] = true
 		}
 	}
 

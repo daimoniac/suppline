@@ -561,6 +561,54 @@ func (s *Store) LoadVulnerabilitiesByScanIDs(ctx context.Context, scanIDs []int6
 	return out, nil
 }
 
+// CVEsInScans returns, for each scan in scanIDs that has a finding for one
+// of cveIDs, which of those CVEs it has. Scans with none are absent. It lets
+// a caller load full findings only for the scans a set of CVEs can affect.
+func (s *Store) CVEsInScans(ctx context.Context, scanIDs []int64, cveIDs []string) (map[int64][]string, error) {
+	out := make(map[int64][]string)
+	if len(scanIDs) == 0 || len(cveIDs) == 0 {
+		return out, nil
+	}
+	const scanChunk, cveChunk = 400, 5000
+	for scanStart := 0; scanStart < len(scanIDs); scanStart += scanChunk {
+		scans := scanIDs[scanStart:min(scanStart+scanChunk, len(scanIDs))]
+		for cveStart := 0; cveStart < len(cveIDs); cveStart += cveChunk {
+			cves := cveIDs[cveStart:min(cveStart+cveChunk, len(cveIDs))]
+			args := make([]any, 0, len(scans)+len(cves))
+			for _, id := range scans {
+				args = append(args, id)
+			}
+			for _, id := range cves {
+				args = append(args, id)
+			}
+			rows, err := s.db.QueryContext(ctx, `
+				SELECT DISTINCT f.scan_record_id, f.cve_id
+				FROM scan_findings f
+				WHERE f.scan_record_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(scans)), ",")+`)
+				AND f.cve_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(cves)), ",")+`)
+			`, args...)
+			if err != nil {
+				return nil, errors.NewTransientf("failed to query CVEs in scans: %w", err)
+			}
+			for rows.Next() {
+				var scanID int64
+				var cveID string
+				if err := rows.Scan(&scanID, &cveID); err != nil {
+					rows.Close()
+					return nil, errors.NewTransientf("failed to scan CVE in scan: %w", err)
+				}
+				out[scanID] = append(out[scanID], cveID)
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return nil, errors.NewTransientf("error iterating CVEs in scans: %w", err)
+			}
+			rows.Close()
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) loadVulnerabilityChunk(ctx context.Context, scanIDs []int64, out map[int64][]types.VulnerabilityRecord) error {
 	placeholders := make([]string, len(scanIDs))
 	args := make([]any, len(scanIDs))
