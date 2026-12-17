@@ -277,17 +277,28 @@ func TestAuditKeepsStatementWhenFindingSeverityWasNotRecorded(t *testing.T) {
 	}
 }
 
-func TestForgetDropsRemovedStatement(t *testing.T) {
-	auditor := New(slog.New(slog.NewTextHandler(io.Discard, nil)), fakeCatalog{}, fakeScans{}, engineFor)
-	auditor.findings = []Finding{
-		{Repository: testRepository, CVEID: "CVE-1", Source: types.VEXSourceManual},
-		{Repository: testRepository, CVEID: "CVE-2", Source: types.VEXSourceAuto},
+// A statement removed after the audit ran, by any task, must not stay listed.
+func TestSnapshotLeavesOutStatementsNoLongerConfigured(t *testing.T) {
+	cat := fakeCatalog{
+		statements: []types.VEXStatement{{ID: "CVE-2", Source: types.VEXSourceAuto}},
+		shadowed:   []types.VEXStatement{{ID: "CVE-3", Source: types.VEXSourceManual}},
 	}
-	auditor.Forget(testRepository, "CVE-1", types.VEXSourceManual)
+	auditor := New(slog.New(slog.NewTextHandler(io.Discard, nil)), cat, fakeScans{}, engineFor)
+	auditor.findings = []Finding{
+		{Repository: testRepository, CVEID: "CVE-1", Source: types.VEXSourceManual, Reason: ReasonNoEffect},
+		{Repository: testRepository, CVEID: "CVE-2", Source: types.VEXSourceAuto, Reason: ReasonNoEffect},
+		{Repository: testRepository, CVEID: "CVE-2", Source: types.VEXSourceManual, Reason: ReasonNoEffect},
+		{Repository: testRepository, CVEID: "CVE-3", Source: types.VEXSourceManual, Reason: ReasonShadowedByDefaults},
+	}
 
 	findings, computedAt := auditor.Snapshot()
-	if len(findings) != 1 || findings[0].CVEID != "CVE-2" {
+	if len(findings) != 2 ||
+		findings[0].CVEID != "CVE-2" || findings[0].Source != types.VEXSourceAuto ||
+		findings[1].CVEID != "CVE-3" {
 		t.Fatalf("findings = %+v", findings)
+	}
+	if len(auditor.findings) != 4 {
+		t.Fatalf("stored findings = %d, want 4: Snapshot must not change them", len(auditor.findings))
 	}
 	if !computedAt.IsZero() {
 		t.Fatalf("computedAt = %v, want zero before any refresh", computedAt)
